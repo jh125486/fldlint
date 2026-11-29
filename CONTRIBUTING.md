@@ -95,6 +95,13 @@ the PR is already mergeable, so a re-run or a reopened PR can merge right away,
 even if checks that are not required are failing. Dependabot PRs get no review
 bot pass, so required checks are the only automated gate.
 
+Merges made through this workflow use `GITHUB_TOKEN`, so GitHub does not start
+push-triggered workflows for them: an auto-merged bump gets its PR checks but no
+post-merge run on `main`. That is accepted, because the ruleset requires the
+branch to be up to date, so the merged tree is the tree the PR checks tested.
+CodeQL also runs on a weekly schedule, and the next push to `main` runs
+everything.
+
 ## Dependencies
 
 Only approved dependencies may be used. `docs/m0-contract.md` (M0.8) carries
