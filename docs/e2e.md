@@ -71,12 +71,24 @@ Not covered, with the reason:
   not change what they do (the syntax-error file covers the parse-failure path).
 - **The golangci-lint plugin**: `task go:plugin-smoke` builds a custom
   golangci-lint (network) and checks the plugin end to end; it is not repeated here.
-- **Symlinks in the Java projects**: not exercised.
+- **Symlinks in the Java projects**: rewrite-maven-plugin (OpenRewrite) finds
+  and reads the source files; the fldlint recipes only see the parsed
+  sources and never touch paths. A symlink scenario would pin the plugin's file
+  discovery, not fldlint's behaviour. The Go and JS tools read paths
+  themselves, so their symlink scenarios do test fldlint.
 
-A scenario records what the tools do, including where that is a limit: in the JS
-`mixed` project a client imported from another file or package is not reported at
-all, because the detector proves the client from the same file; in the Java
-`multi-module` project a client from another module is rewritten.
+## Known current behaviour (not desired)
+
+Some expected files record what the tools do today even though it is wrong.
+Each is tracked in an issue; when one is fixed, run `task e2e:update` and
+review the diff.
+
+| Issue | Behaviour | Where it is recorded |
+|-------|-----------|----------------------|
+| #98 | Go `-fix` drops a UTF-8 BOM and rewrites CRLF as LF | `e2e/go/encoding/expected/fixed.tree/bom/bom.go`, `.../crlf/crlf.go` |
+| #99 | JS and Java replace an invalid UTF-8 byte with U+FFFD in the fixed file | `e2e/js/edge/expected/fixed.tree/src/latin1.ts`, `e2e/java/unbuildable/expected/fixed.tree/src/main/java/e2e/edge/Latin1.java` and `e2e/java/unbuildable/expected/dry-run.patch` |
+| #100 | Java inserts LF-terminated lines into a CRLF file (mixed endings) | `e2e/java/edge/expected/fixed.tree/src/main/java/e2e/edge/Crlf.java` |
+| #101 | JS does not report a client imported from another file or package | `e2e/js/mixed/expected/eslint.txt` (no finding for `beta.ts` and `local.ts`) |
 
 ## Scenario format
 
@@ -115,7 +127,11 @@ The fields of a step:
 | `capture` (Java) | Record the file matching this path (one `*` segment allowed) as `expected/<name>.csv` |
 
 Recorded output is the command line, the exit code and the streams, with the temp
-directory replaced by `<tmp>`.
+directory replaced by `<tmp>`. Recorded Java patches have their per-file diffs
+sorted and recorded datatables their rows sorted, because the plugin emits them
+in filesystem order, which differs between macOS and Linux. `expected/` holds
+only files that belong to a step; a stale file fails the run, and the update
+task deletes it.
 
 ## Adding a scenario
 

@@ -2,10 +2,10 @@
 # @instanceName LaunchDarkly usage
 # @group 
 sourcePath,line,col,ruleId,skip,noFix,message,fingerprint
+app/src/main/java/e2e/app/Beta.java,13,16,bool-variation,,,Migrate boolean flag "beta-ui" to OpenFeature,d84356c2dd7824babf434760ca334952
 app/src/main/java/e2e/app/Skips.java,12,16,bool-variation,dynamic-key,,Flag key is not a static string [skip: dynamic-key],84d06d856947a660a7cb9d1af70a2549
 app/src/main/java/e2e/app/Skips.java,16,16,bool-variation,dynamic-key,,Flag key is not a static string [skip: dynamic-key],c429034ac5179d92ab6e9176e0d2be1d
 app/src/main/java/e2e/app/Skips.java,20,16,bool-variation-detail,detail,,Detail call; reason/variation metadata has no 1:1 rewrite [skip: detail],6b8bd66d51db5da07bfe18d3b022eb9c
 app/src/main/java/e2e/app/aliased/Checkout.java,12,16,bool-variation,,,Migrate boolean flag "new-checkout" to OpenFeature,af254bbc19ae51525f3b577e39e47729
-app/src/main/java/e2e/app/dynamickey/Checkout.java,12,16,bool-variation,dynamic-key,,Flag key is not a static string [skip: dynamic-key],337544ae72ce6357d4a2cc06a75bfcf2
 app/src/main/java/e2e/app/cafe/Checkout.java,12,33,bool-variation,,,Migrate boolean flag "new-checkout" to OpenFeature,daa9fba9a02d96c871b10389a57e666d
-app/src/main/java/e2e/app/Beta.java,13,16,bool-variation,,,Migrate boolean flag "beta-ui" to OpenFeature,d84356c2dd7824babf434760ca334952
+app/src/main/java/e2e/app/dynamickey/Checkout.java,12,16,bool-variation,dynamic-key,,Flag key is not a static string [skip: dynamic-key],337544ae72ce6357d4a2cc06a75bfcf2

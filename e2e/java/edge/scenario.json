@@ -1,5 +1,5 @@
 {
-  "description": "CRLF line endings and a very long line with non-ASCII text before the call, in a single-module project that compiles: rewrite:dryRun, rewrite:run, a compile after the run, and the run again.",
+  "description": "CRLF line endings and a very long line with non-ASCII text before the call, in a single-module project that compiles: rewrite:dryRun, rewrite:run, a compile after the run, and the run again. Records current behaviour, not desired: the inserted lines of a CRLF file end in LF, giving mixed line endings (#100).",
   "steps": [
     {
       "name": "compile-before",

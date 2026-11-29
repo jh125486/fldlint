@@ -23,8 +23,8 @@ const args = process.argv.slice(2);
 const lang = args[0];
 const update = args.includes("--update");
 const onlyIdx = args.indexOf("--only");
-const only = onlyIdx >= 0 ? args[onlyIdx + 1].split(",") : null;
-if (lang !== "js" && lang !== "java") {
+const only = onlyIdx >= 0 ? (args[onlyIdx + 1] ?? "").split(",").filter(Boolean) : null;
+if ((lang !== "js" && lang !== "java") || (only && only.length === 0)) {
   console.error("usage: node e2e/run.mjs js|java [--update] [--only name,name]");
   process.exit(2);
 }
@@ -66,6 +66,7 @@ function checkTree(scn, name, tree, original, work, expectedRoot, ownScenario) {
   if (tree.includes(":")) [treeScenario, treeName] = tree.split(":");
   const foreign = treeScenario !== ownScenario;
   const dir = treeName === "unchanged" && !foreign ? null : join(root, "e2e", lang, treeScenario, "expected", `${treeName}.tree`);
+  if (dir && !foreign) used.add(dir);
   if (update && foreign) return;
   if (update && dir) {
     rmSync(dir, { recursive: true, force: true });
@@ -93,8 +94,33 @@ function checkTree(scn, name, tree, original, work, expectedRoot, ownScenario) {
 
 // ---------------------------------------------------------------- recording
 
+/** Files written or compared in this scenario's expected/ (to find orphans). */
+let used = new Set();
+
+/** A rewrite patch with its per-file diffs sorted: the plugin emits them in filesystem order. */
+export function sortPatch(text) {
+  const chunks = text.split(/^(?=diff --git )/m).map((c) => c.trimEnd() + "\n").filter((c) => c.trim() !== "");
+  return chunks.sort().join("\n");
+}
+
+/** A datatable CSV with its data rows sorted; comment lines and the column header stay first. */
+export function sortCsv(text) {
+  const lines = text.split("\n").filter((l) => l !== "");
+  let i = 0;
+  while (i < lines.length && lines[i].startsWith("#")) i++;
+  const head = lines.slice(0, i + 1);
+  return [...head, ...lines.slice(i + 1).sort()].join("\n") + "\n";
+}
+
+{
+  const a = "diff --git a/b b/b\n+x\n\ndiff --git a/a b/a\n+y\n";
+  if (sortPatch(a) !== "diff --git a/a b/a\n+y\n\ndiff --git a/b b/b\n+x\n") throw new Error("sortPatch self-check failed");
+  if (sortCsv("# n\nh,f\nz,1\na,2\n") !== "# n\nh,f\na,2\nz,1\n") throw new Error("sortCsv self-check failed");
+}
+
 function record(scn, expectedDir, file, text) {
   const p = join(expectedDir, file);
+  used.add(p);
   if (update) {
     mkdirSync(dirname(p), { recursive: true });
     writeFileSync(p, text);
@@ -191,6 +217,7 @@ async function runScenario(name, ctx) {
   const projectName = sc.projectFrom ?? name;
   const original = join(root, "e2e", lang, projectName, "project");
   const expectedDir = join(dir, "expected");
+  used = new Set();
   const tmp = mkdtempSync(join(tmpdir(), `fldlint-e2e-${lang}-`));
   const work = join(tmp, "project");
   try {
@@ -259,13 +286,13 @@ async function runScenario(name, ctx) {
         if (step.patch) {
           const p = join(work, step.patch);
           const text = existsSync(p)
-            ? readFileSync(p, "utf8").split("\n").filter((l) => !l.startsWith("index ")).join("\n")
+            ? sortPatch(readFileSync(p, "utf8").split("\n").filter((l) => !l.startsWith("index ")).join("\n"))
             : "(no patch)\n";
           record(name, expectedDir, `${step.name}.patch`, text);
         }
         if (step.capture) {
           const found = globFiles(work, step.capture);
-          res.captured = found.length ? found.map((f) => readFileSync(f, "utf8")).join("") : "(none)\n";
+          res.captured = found.length ? found.map((f) => sortCsv(readFileSync(f, "utf8"))).join("") : "(none)\n";
           record(name, expectedDir, `${step.name}.csv`, res.captured);
         }
         if (step.sameFingerprintsAs) {
@@ -276,6 +303,14 @@ async function runScenario(name, ctx) {
         }
       }
       if (step.tree) checkTree(name, step.name, step.tree, original, work, expectedDir, name);
+    }
+    if (existsSync(expectedDir)) {
+      for (const e of readdirSync(expectedDir)) {
+        const p = join(expectedDir, e);
+        if (used.has(p)) continue;
+        if (update) rmSync(p, { recursive: true, force: true });
+        else fail(name, `expected/${e} belongs to no step (run with --update to delete it)`);
+      }
     }
   } finally {
     rmSync(tmp, { recursive: true, force: true });

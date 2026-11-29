@@ -1,3 +1,24 @@
+diff --git a/app/src/main/java/e2e/app/Beta.java b/app/src/main/java/e2e/app/Beta.java
+--- a/app/src/main/java/e2e/app/Beta.java
++++ b/app/src/main/java/e2e/app/Beta.java
+@@ -1,7 +1,7 @@ io.github.jh125486.fldlint.MigrateLaunchDarklyToOpenFeature
+ package e2e.app;
+ 
+-import com.launchdarkly.sdk.LDContext;
+ import dev.openfeature.sdk.Client;
++import dev.openfeature.sdk.ImmutableContext;
+ import dev.openfeature.sdk.OpenFeatureAPI;
+ import e2e.lib.Clients;
+ 
+@@ -10,6 +10,6 @@
+ 
+     /** The LaunchDarkly client comes from the lib module. */
+     public boolean betaEnabled(String userKey) {
+-        return Clients.LD.boolVariation("beta-ui", LDContext.create(userKey), false);
++        return client.getBooleanValue("beta-ui", false, new ImmutableContext(userKey)).booleanValue();
+     }
+ }
+
 diff --git a/app/src/main/java/e2e/app/aliased/Checkout.java b/app/src/main/java/e2e/app/aliased/Checkout.java
 --- a/app/src/main/java/e2e/app/aliased/Checkout.java
 +++ b/app/src/main/java/e2e/app/aliased/Checkout.java
@@ -40,25 +61,3 @@ diff --git a/app/src/main/java/e2e/app/cafe/Checkout.java b/app/src/main/java/e2
          return on;
      }
  }
-
-diff --git a/app/src/main/java/e2e/app/Beta.java b/app/src/main/java/e2e/app/Beta.java
---- a/app/src/main/java/e2e/app/Beta.java
-+++ b/app/src/main/java/e2e/app/Beta.java
-@@ -1,7 +1,7 @@ io.github.jh125486.fldlint.MigrateLaunchDarklyToOpenFeature
- package e2e.app;
- 
--import com.launchdarkly.sdk.LDContext;
- import dev.openfeature.sdk.Client;
-+import dev.openfeature.sdk.ImmutableContext;
- import dev.openfeature.sdk.OpenFeatureAPI;
- import e2e.lib.Clients;
- 
-@@ -10,6 +10,6 @@
- 
-     /** The LaunchDarkly client comes from the lib module. */
-     public boolean betaEnabled(String userKey) {
--        return Clients.LD.boolVariation("beta-ui", LDContext.create(userKey), false);
-+        return client.getBooleanValue("beta-ui", false, new ImmutableContext(userKey)).booleanValue();
-     }
- }
-

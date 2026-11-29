@@ -168,6 +168,10 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    env:
+      # Fail open like the other gates: a classifier failure runs both.
+      RUN_JS: ${{ needs.changes.result != 'success' || needs.changes.outputs.js != 'false' }}
+      RUN_JAVA: ${{ needs.changes.result != 'success' || needs.changes.outputs.java != 'false' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -177,7 +181,8 @@ jobs:
           node-version: 26
           cache: npm
           cache-dependency-path: js/package-lock.json
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - if: env.RUN_JAVA == 'true'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: 21
@@ -185,7 +190,8 @@ jobs:
           cache-dependency-path: |
             java/pom.xml
             e2e/java/*/project/pom.xml
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - if: env.RUN_JAVA == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.m2/wrapper
           key: mvn-wrapper-${{ runner.os }}-${{ hashFiles('java/.mvn/wrapper/maven-wrapper.properties') }}
@@ -193,7 +199,12 @@ jobs:
         with:
           version: 3.54.0
           repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - run: task e2e:js e2e:java
+      - name: e2e:js
+        if: env.RUN_JS == 'true'
+        run: task e2e:js
+      - name: e2e:java
+        if: env.RUN_JAVA == 'true'
+        run: task e2e:java
 
   # golangci-lint module plugin smoke (issue #18): builds a custom golangci-lint
   # with the plugin and runs it on one fixture. Not a required check. Steps are

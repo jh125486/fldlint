@@ -169,6 +169,7 @@ func runScenario(t *testing.T, root, name string) {
 	copyTree(t, filepath.Join("..", "golangci", "testdata", "stubs"), filepath.Join(tmp, "stubs"))
 
 	results := map[string]result{}
+	used := map[string]bool{}
 	var baselinePath string
 	for _, s := range sc.Steps {
 		t.Logf("step %s", s.Name)
@@ -193,7 +194,7 @@ func runScenario(t *testing.T, root, name string) {
 			if err := os.WriteFile(baselinePath, []byte(out), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			record(t, root, name, s, out)
+			record(t, root, name, s, out, used)
 		}
 		if len(s.Run) > 0 {
 			var stdin string
@@ -221,7 +222,7 @@ func runScenario(t *testing.T, root, name string) {
 			}
 			if !s.NoRecord {
 				out := render(s, res, tmp)
-				record(t, root, name, s, out)
+				record(t, root, name, s, out, used)
 				if s.SameOutputAs != "" {
 					other, ok := results[s.SameOutputAs]
 					if !ok {
@@ -244,8 +245,31 @@ func runScenario(t *testing.T, root, name string) {
 			}
 		}
 		if s.Tree != "" {
-			checkTree(t, root, name, s, original, work)
+			checkTree(t, root, name, s, original, work, used)
 		}
+	}
+	sweepOrphans(t, root, name, used)
+}
+
+// sweepOrphans fails on (or with -update deletes) expected files that belong to no step.
+func sweepOrphans(t *testing.T, root, name string, used map[string]bool) {
+	t.Helper()
+	dir := filepath.Join(root, name, "expected")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if used[e.Name()] {
+			continue
+		}
+		if *update {
+			if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		t.Errorf("expected/%s belongs to no step (run with -update to delete it)", e.Name())
 	}
 }
 
@@ -327,8 +351,9 @@ func ensureNL(s string) string {
 }
 
 // record compares out with expected/<step>.txt, or rewrites it with -update.
-func record(t *testing.T, root, name string, s step, out string) {
+func record(t *testing.T, root, name string, s step, out string, used map[string]bool) {
 	t.Helper()
+	used[s.Name+".txt"] = true
 	path := filepath.Join(root, name, "expected", s.Name+".txt")
 	if *update {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -417,7 +442,7 @@ func readTree(t *testing.T, dir string) map[string]entry {
 
 // checkTree compares the project against the original plus the expected tree,
 // or rewrites the expected tree with -update.
-func checkTree(t *testing.T, root, name string, s step, original, work string) {
+func checkTree(t *testing.T, root, name string, s step, original, work string, used map[string]bool) {
 	t.Helper()
 	got := readTree(t, work)
 	orig := readTree(t, original)
@@ -429,6 +454,9 @@ func checkTree(t *testing.T, root, name string, s step, original, work string) {
 	dir := filepath.Join(root, treeName, "expected", tree+".tree")
 	if tree == "unchanged" && !foreign {
 		dir = ""
+	}
+	if dir != "" && !foreign {
+		used[tree+".tree"] = true
 	}
 	if *update && foreign {
 		return // verified by the next normal run; the owner scenario rewrites it

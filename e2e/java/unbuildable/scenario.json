@@ -1,5 +1,5 @@
 {
-  "description": "A project that does not compile before the run: a UTF-8 BOM, invalid UTF-8 in a comment, and a syntax error, next to a good file. The no-fork goals (which do not compile first) process every parseable file, report the file with the syntax error, and leave it untouched; the build is no worse afterwards.",
+  "description": "A project that does not compile before the run: a UTF-8 BOM, invalid UTF-8 in a comment, and a syntax error, next to a good file. The no-fork goals (which do not compile first) process every parseable file, report the file with the syntax error, and leave it untouched; the build is no worse afterwards. Records current behaviour, not desired: the invalid UTF-8 byte becomes U+FFFD (#99).",
   "steps": [
     {
       "name": "compile-before",
