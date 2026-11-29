@@ -69,6 +69,21 @@ a maintainer sets it (Settings > Secrets and variables > Actions > Variables).
 If you change `spec/rules.yaml`, run
 `task spec:gen` and commit the generated files.
 
+## Dependabot auto-merge
+
+`.github/workflows/dependabot-auto-merge.yml` runs on Dependabot pull requests
+only and enables squash auto-merge when every updated dependency is a patch or
+minor bump. It does nothing for major bumps, for updates whose type cannot be
+determined, or for any non-Dependabot PR; those go to the owner.
+
+For GitHub Actions bumps it first checks (`.github/scripts/verify-action-pins.mjs`)
+that each changed `uses: owner/repo@<sha> # vX.Y.Z` line pins the full commit
+SHA that the upstream tag points at, and refuses to enable auto-merge if not.
+
+The workflow only requests auto-merge. The repository's "Allow auto-merge"
+setting and the ruleset's required checks decide whether and when the PR
+actually merges.
+
 ## Dependencies
 
 Only approved dependencies may be used. `docs/m0-contract.md` (M0.8) carries
