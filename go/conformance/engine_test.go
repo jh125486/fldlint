@@ -34,7 +34,7 @@ type workspace struct {
 
 // newWorkspace also copies <caseDir>/go/extra, when present, into src/ so a
 // case can bring helper packages (for example a package of shared clients).
-func newWorkspace(t *testing.T, file string, content []byte, caseDir string) *workspace {
+func newWorkspace(t testing.TB, file string, content []byte, caseDir string) *workspace {
 	t.Helper()
 	dir := t.TempDir()
 	stubs, err := filepath.Abs(sdkStubs)
@@ -61,7 +61,7 @@ func dirExists(p string) bool {
 }
 
 // copyTree copies the files under src into dst, creating directories.
-func copyTree(t *testing.T, src, dst string) {
+func copyTree(t testing.TB, src, dst string) {
 	t.Helper()
 	err := filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -83,7 +83,7 @@ func copyTree(t *testing.T, src, dst string) {
 }
 
 // load type-checks the "flags" package in GOPATH mode, as analysistest does.
-func (w *workspace) load(t *testing.T) *packages.Package {
+func (w *workspace) load(t testing.TB) *packages.Package {
 	t.Helper()
 	cfg := &packages.Config{
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles | packages.NeedImports |

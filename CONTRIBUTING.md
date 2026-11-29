@@ -44,6 +44,7 @@ Locally, `task check` runs `check:shared`, `check:go`, `check:js`, `java:lint` a
 | `task go:lint` | `golangci-lint` v2.15.0, pinned via `go run` |
 | `task java:test` | `cd java && ./mvnw -B verify`: compiles, runs the unit tests and the conformance harness (every case in `spec/generated/spec.json` is discovered and every case with an `expect.java` runs; the rest are not applicable) |
 | `task java:lint` | Checks Java formatting (Spotless, google-java-format) and compiles main and test code with `-Xlint:all -Werror` plus Error Prone (Maven profile `lint`, builds into `java/target-lint`). Fix formatting with `cd java && ./mvnw spotless:apply`; `RulesGen.java` is generated and excluded (ADR 012) |
+| `task bench` | Benchmarks for all three languages and one JSON report in `tmp/bench/report.json`; also `bench:go`, `bench:js`, `bench:java`, `bench:compare`. Not part of `task check` and never a PR gate; see [docs/performance.md](docs/performance.md) |
 | `task workflows:lint` | actionlint v1.7.12 (`go run`) and zizmor 1.33.1 (`uvx`, needs [uv](https://docs.astral.sh/uv/)) on `.github/workflows`; run by the `workflows` CI job, not part of `task check` |
 | `task lint` | `js:lint`, `go:lint` and `java:lint` |
 | `task test` | `js:test`, `go:test` and `java:test` |
