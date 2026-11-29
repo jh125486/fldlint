@@ -127,11 +127,13 @@ Markdown on GitHub.
    `gh workflow run release-please.yml --ref eslint-plugin-fldlint-vX.Y.Z`.
    The retry keeps the original package versions and verifies existing tarballs.
    Provenance caveat: never publish with `--provenance=false` or by hand to get
-   past a failure. A package published that way has no SLSA attestation tying
-   the tarball to this repository, workflow and commit, and the publish job
-   rejects an existing version whose registry attestation is missing or does not
-   match. Fix the cause and re-run instead. Never use it for a release that
-   consumers verify with `npm audit signatures` or by provenance badge.
+   past a failure. A version published that way has no SLSA attestation tying
+   the tarball to this repository, workflow and commit. Re-running cannot fix
+   it: `requireProvenance` in the publish job rejects any existing registry
+   version whose attestation is missing or does not match, and a published
+   version cannot be replaced. The only way forward is a new version. Never
+   skip provenance for a release that consumers verify with
+   `npm audit signatures` or the provenance badge.
 6. For npm, check the provenance badge and
    `npm view PACKAGE@VERSION dist.attestations` for each published package.
    For Go, warm the proxy with

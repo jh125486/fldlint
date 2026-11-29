@@ -1,9 +1,11 @@
 // Release-pipeline guards, run by `task workflows:test` (node --test).
-// Catches release errors before a release: heredoc syntax, config shape,
+// Catches release errors before a release: heredoc syntax and undefined names,
+// publish-job invariants, config shape,
 // the prepare script, and Release Please version drift.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -17,14 +19,69 @@ const read = (path) => readFileSync(join(root, path), "utf8");
 const ACTION_VERSION = "v5.0.0";
 const RELEASE_PLEASE_VERSION = "17.6.0";
 
+const workflowText = () => read(".github/workflows/release-npm.yml");
+
+function heredocBlocks() {
+  const blocks = [...workflowText().matchAll(/^( *)node --input-type=module <<'NODE'\n([\s\S]*?)\n\1NODE$/gm)];
+  return blocks.map(([, indent, body]) =>
+    body.split("\n").map((line) => (line.startsWith(indent) ? line.slice(indent.length) : line)).join("\n"));
+}
+
+test("every heredoc opener in release-npm.yml is one of the checked blocks", () => {
+  const workflow = workflowText();
+  const openers = [...workflow.matchAll(/<<-?\s*["'\\]?\w+/g)].length;
+  const inline = [...workflow.matchAll(/--input-type/g)].length;
+  const blocks = heredocBlocks().length;
+  assert.ok(blocks >= 4, `expected at least 4 heredocs, found ${blocks}`);
+  assert.equal(openers, blocks, "a heredoc opener variant is not matched by the extractor");
+  assert.equal(inline, blocks, "an --input-type invocation is not matched by the extractor");
+});
+
+// Syntax checks cannot see missing imports or typos. Lint with no-undef using
+// the ESLint from the js workspace; skipped when `npm ci` has not run there
+// (check:shared installs it first).
+const eslintPath = join(root, "js/node_modules/eslint/package.json");
+test("inline node heredocs have no undefined identifiers", { skip: !existsSync(eslintPath) && "js dependencies are not installed" }, async () => {
+  const { ESLint } = createRequire(eslintPath)("eslint");
+  const nodeGlobals = Object.fromEntries(
+    ["process", "Buffer", "console", "fetch", "AbortSignal", "URL", "setTimeout"].map((name) => [name, "readonly"]));
+  const eslint = new ESLint({
+    cwd: root,
+    overrideConfigFile: true,
+    overrideConfig: {
+      languageOptions: { ecmaVersion: "latest", sourceType: "module", globals: nodeGlobals },
+      rules: { "no-undef": "error", "no-unused-vars": "error" },
+    },
+  });
+  for (const [index, source] of heredocBlocks().entries()) {
+    const [result] = await eslint.lintText(source, { filePath: join(root, `release-npm-heredoc-${index}.mjs`) });
+    const messages = result.messages.map((m) => `${m.line}:${m.column} ${m.message}`);
+    assert.deepEqual(messages, [], `heredoc ${index} has lint errors`);
+  }
+});
+
+test("release-npm.yml trusted-publishing invariants", () => {
+  const workflow = workflowText();
+  const jobsAt = workflow.indexOf("\njobs:\n");
+  const parts = workflow.slice(jobsAt + 7).split(/^  (?=[a-z][\w-]*:\n)/m).filter(Boolean);
+  const jobs = Object.fromEntries(parts.map((part) => [part.slice(0, part.indexOf(":")), part]));
+  assert.deepEqual(Object.keys(jobs).sort(), ["build", "publish"]);
+  assert.match(jobs.publish, /^    environment: release$/m);
+  assert.match(jobs.publish, /^      id-token: write$/m);
+  assert.doesNotMatch(jobs.build, /id-token:\s*write/);
+  assert.doesNotMatch(workflow.slice(0, jobsAt), /id-token:\s*write/);
+  assert.doesNotMatch(workflow, /registry-url/);
+  assert.doesNotMatch(jobs.publish, /secrets\./);
+  const publishes = [...workflow.matchAll(/execFileSync\("npm", \[[^\]]*\]/g)].map(([text]) => text).filter((text) => text.includes('"publish"'));
+  assert.ok(publishes.length >= 1, "expected at least one npm publish invocation");
+  assert.equal([...workflow.matchAll(/\bnpm publish\b|"publish"/g)].length, publishes.length, "an npm publish invocation is not recognised");
+  for (const text of publishes) assert.ok(text.includes('"--provenance"'), `npm publish without --provenance: ${text}`);
+});
+
 test("inline node heredocs in release-npm.yml parse", () => {
-  const workflow = read(".github/workflows/release-npm.yml");
-  const blocks = [...workflow.matchAll(/^( *)node --input-type=module <<'NODE'\n([\s\S]*?)\n\1NODE$/gm)];
-  assert.ok(blocks.length >= 3, `expected at least 3 heredocs, found ${blocks.length}`);
   const dir = mkdtempSync(join(tmpdir(), "heredoc-"));
   try {
-    blocks.forEach(([, indent, body], index) => {
-      const source = body.split("\n").map((line) => (line.startsWith(indent) ? line.slice(indent.length) : line)).join("\n");
+    heredocBlocks().forEach((source, index) => {
       const file = join(dir, `block-${index}.mjs`);
       writeFileSync(file, source);
       const result = spawnSync(process.execPath, ["--check", file], { encoding: "utf8" });

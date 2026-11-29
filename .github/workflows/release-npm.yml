@@ -18,7 +18,7 @@ jobs:
     permissions:
       contents: read
     outputs:
-      # JSON map of tarball filename to sha512 integrity, recomputed by `publish`.
+      # JSON map of package name to { filename, integrity }, recomputed by `publish`.
       digests: ${{ steps.pack.outputs.digests }}
 
     steps:
@@ -113,7 +113,10 @@ jobs:
           const digests = {};
           for (const entry of JSON.parse(readFileSync(join(directory, "pack.json"), "utf8"))) {
             if (basename(entry.filename) !== entry.filename) throw new Error(`Unsafe tarball name ${entry.filename}`);
-            digests[entry.filename] = `sha512-${createHash("sha512").update(readFileSync(join(directory, entry.filename))).digest("base64")}`;
+            digests[entry.name] = {
+              filename: entry.filename,
+              integrity: `sha512-${createHash("sha512").update(readFileSync(join(directory, entry.filename))).digest("base64")}`,
+            };
           }
           appendFileSync(process.env.GITHUB_OUTPUT, `digests=${JSON.stringify(digests)}\n`);
           NODE
@@ -173,7 +176,10 @@ jobs:
           const built = JSON.parse(process.env.BUILD_DIGESTS);
           const expected = ["@fldlint/spec", "@fldlint/core", "eslint-plugin-fldlint"];
           assert.equal(packed.length, expected.length);
-          assert.equal(Object.keys(built).length, expected.length);
+          assert.deepEqual(Object.keys(built).sort(), [...expected].sort());
+          const filenames = packed.map((candidate) => candidate.filename);
+          assert.equal(new Set(filenames).size, filenames.length, "Duplicate tarball filenames in pack.json");
+          assert.deepEqual([...filenames].sort(), expected.map((name) => built[name].filename).sort(), "pack.json and build job tarballs differ");
           for (let index = 0; index < expected.length; index += 1) {
             const name = expected[index];
             const entry = packed[index];
@@ -184,7 +190,8 @@ jobs:
             assert.equal(basename(entry.filename), entry.filename, `Unsafe tarball name for ${name}`);
             // The downloaded bytes must match both the build job's output and pack.json.
             const actual = `sha512-${createHash("sha512").update(readFileSync(join(directory, entry.filename))).digest("base64")}`;
-            assert.equal(actual, built[entry.filename], `Tarball differs from the build job digest for ${name}`);
+            assert.equal(entry.filename, built[name].filename, `Tarball filename differs from the build job for ${name}`);
+            assert.equal(actual, built[name].integrity, `Tarball differs from the build job digest for ${name}`);
             assert.equal(actual, entry.integrity, `Tarball differs from pack.json integrity for ${name}`);
           }
           NODE
@@ -200,6 +207,10 @@ jobs:
 
           const directory = join(process.env.RUNNER_TEMP, "fldlint-npm");
           const packed = JSON.parse(readFileSync(join(directory, "pack.json"), "utf8"));
+          // Trusted publishing (OIDC) needs npm 11.5.1 or newer.
+          const npmVersion = execFileSync("npm", ["--version"], { encoding: "utf8" }).trim();
+          const [major, minor, patch] = npmVersion.split(".").map(Number);
+          assert.ok(major > 11 || (major === 11 && (minor > 5 || (minor === 5 && patch >= 1))), `npm ${npmVersion} is older than 11.5.1`);
           const pending = [];
           const registry = "https://registry.npmjs.org";
           const provenanceType = "https://slsa.dev/provenance/v1";
