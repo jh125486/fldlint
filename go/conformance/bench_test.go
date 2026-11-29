@@ -254,7 +254,7 @@ func TestAnalyzerScaling(t *testing.T) {
 			}
 			small, large := perCall(100), perCall(1000)
 			factor := float64(large) / float64(small)
-			t.Logf("scaling factor=%.2f limit=%d per-call-100=%v per-call-1000=%v", factor, maxScalingFactor, small, large)
+			t.Logf("scaling %s: factor=%.2f limit=%d per-call-100=%v per-call-1000=%v", t.Name(), factor, maxScalingFactor, small, large)
 			if factor > maxScalingFactor {
 				t.Errorf("analyzer cost per call grew %.1fx from 100 to 1000 calls (limit %dx): super-linear scaling", factor, maxScalingFactor)
 			}

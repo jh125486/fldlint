@@ -125,7 +125,7 @@ func TestConvertScaling(t *testing.T) {
 			}
 			small, large := perDiag(1000), perDiag(10000)
 			factor := float64(large) / float64(small)
-			t.Logf("scaling factor=%.2f limit=%d per-diag-1000=%v per-diag-10000=%v", factor, maxFactor, small, large)
+			t.Logf("scaling %s: factor=%.2f limit=%d per-diag-1000=%v per-diag-10000=%v", t.Name(), factor, maxFactor, small, large)
 			if factor > maxFactor {
 				t.Errorf("converter cost per diagnostic grew %.1fx from 1000 to 10000 diagnostics (limit %dx): super-linear scaling", factor, maxFactor)
 			}

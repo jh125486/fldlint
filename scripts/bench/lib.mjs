@@ -38,12 +38,15 @@ export function parseGoBench(text) {
 
 /**
  * Parse `go test -v` output of the scaling guards into {name, ok, detail}, one
- * per subtest. Subtests run in order, so their log lines pair with them by index.
+ * per subtest. Each guard logs `scaling <subtest name>: factor=...`, and the
+ * result line names the same subtest, so the two are paired by name, never by
+ * position: a subtest that fails before logging has an empty detail and cannot
+ * shift the others (`go test -v` does not print a log line next to its result).
  */
 export function parseGuards(text) {
-  const logs = [...text.matchAll(/bench_test\.go:\d+: (scaling factor=[^\n]*)/g)].map((x) => x[1]);
-  const leaves = [...text.matchAll(/^\s*--- (PASS|FAIL): (\S+\/\S+)/gm)];
-  return leaves.map((m, i) => ({ name: m[2], ok: m[1] === "PASS", detail: logs[i] ?? "" }));
+  const details = new Map();
+  for (const m of text.matchAll(/bench_test\.go:\d+: scaling (\S+): (factor=[^\n]*)/g)) details.set(m[1], m[2]);
+  return [...text.matchAll(/^\s*--- (PASS|FAIL): (\S+\/\S+)/gm)].map((m) => ({ name: m[2], ok: m[1] === "PASS", detail: details.get(m[2]) ?? "" }));
 }
 
 /**
@@ -70,4 +73,30 @@ export function fmtNs(ns) {
   if (ns >= 1e6) return `${(ns / 1e6).toFixed(2)} ms`;
   if (ns >= 1e3) return `${(ns / 1e3).toFixed(2)} us`;
   return `${ns} ns`;
+}
+
+/**
+ * Read and parse a report. Throws an Error with a plain message for a missing
+ * or unreadable file, invalid JSON, or JSON that is not a report.
+ */
+export function loadReport(path, read) {
+  let text;
+  try {
+    text = read(path, "utf8");
+  } catch (e) {
+    throw new Error(`cannot read ${path}: ${e.code ?? e.message}`);
+  }
+  let doc;
+  try {
+    doc = JSON.parse(text);
+  } catch (e) {
+    throw new Error(`${path} is not valid JSON: ${e.message}`);
+  }
+  if (!doc || !Array.isArray(doc.results)) throw new Error(`${path} is not a benchmark report (no "results" array)`);
+  return doc;
+}
+
+/** The guards of a report that did not pass. */
+export function failedGuards(rep) {
+  return (rep.guards ?? []).filter((g) => !g.ok);
 }

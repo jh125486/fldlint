@@ -8,7 +8,9 @@
 //
 // Never a PR gate and not part of `task check`. Needs only what the repo already
 // uses: the Go toolchain, Node and, for Java, a JDK 21 (skipped when there is
-// none or FLDLINT_SKIP_JAVA=1). Shared CI runners are noisy: compare runs from
+// none or FLDLINT_SKIP_JAVA=1). Side effects beyond tmp/bench: `java` runs
+// `./mvnw install` (a snapshot into ~/.m2, build output in java/target and
+// java/smoke/target) and may download Maven artifacts on a cold cache. Shared CI runners are noisy: compare runs from
 // the same machine (docs/performance.md).
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -63,10 +65,11 @@ function write(name, data) {
 
 function runGo() {
   const goDir = join(repo, "go");
+  // -p=1: one package at a time, so two timing runs never share the CPUs.
   const pkgs = ["./conformance", "./internal/sarif"];
   const benchtime = process.env.BENCHTIME ? [`-benchtime=${process.env.BENCHTIME}`] : [];
   log("go: benchmarks (this takes a few minutes)");
-  const b = sh("go", ["test", "-run=^$", "-bench=.", "-benchmem", ...benchtime, ...pkgs], { cwd: goDir });
+  const b = sh("go", ["test", "-p=1", "-run=^$", "-bench=.", "-benchmem", ...benchtime, ...pkgs], { cwd: goDir });
   process.stderr.write(b.stdout);
   if (b.status !== 0) {
     process.stderr.write(b.stderr);
@@ -76,7 +79,7 @@ function runGo() {
   if (results.length === 0) throw new Error("no Go benchmark results parsed");
 
   log("go: scaling guards");
-  const g = sh("go", ["test", "-count=1", "-run=Scaling", "-v", ...pkgs], { cwd: goDir, env: { ...process.env, FLDLINT_BENCH_GUARD: "1" } });
+  const g = sh("go", ["test", "-p=1", "-count=1", "-run=Scaling", "-v", ...pkgs], { cwd: goDir, env: { ...process.env, FLDLINT_BENCH_GUARD: "1" } });
   const text = g.stdout + g.stderr;
   const guards = parseGuards(text);
   if (guards.length === 0) throw new Error(`no scaling guard result parsed:\n${text}`);
@@ -125,6 +128,7 @@ function runJava() {
     const ver = sh("./mvnw", ["-q", "-B", "org.apache.maven.plugins:maven-help-plugin:3.6.0:evaluate", "-Dexpression=project.version", "-DforceStdout"], { cwd: javaDir }).stdout.trim();
     const args = [
       "-B", "-q", `-Dfldlint.version=${ver}`,
+      // Keep this version in step with the java:smoke task in Taskfile.yml.
       "org.openrewrite.maven:rewrite-maven-plugin:6.46.1:dryRun",
       `-Drewrite.recipeArtifactCoordinates=io.github.jh125486:fldlint-rewrite:${ver}`,
       "-Drewrite.activeRecipes=io.github.jh125486.fldlint.MigrateLaunchDarklyToOpenFeature,io.github.jh125486.fldlint.FindLaunchDarklyUsage",

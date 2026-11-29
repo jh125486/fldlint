@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { compareReports, fmtNs, parseGoBench, parseGuards } from "./lib.mjs";
+import { compareReports, failedGuards, fmtNs, loadReport, parseGoBench, parseGuards } from "./lib.mjs";
 
 test("parseGoBench", () => {
   const text = [
@@ -24,21 +24,23 @@ test("parseGoBench", () => {
   assert.deepEqual(got[2].input, { unit: "diags", size: 100 });
 });
 
-test("parseGuards pairs subtests with their log line", () => {
+test("parseGuards pairs log lines and results by subtest name", () => {
+  // The shape `go test -v` prints: log lines first, results after, in another order.
   const text = [
     "=== RUN   TestConvertScaling",
-    "    bench_test.go:128: scaling factor=0.97 limit=3 per-diag-1000=21µs per-diag-10000=20µs",
-    "    bench_test.go:128: scaling factor=5.00 limit=3 per-diag-1000=1µs per-diag-10000=5µs",
+    "    bench_test.go:127: invalid input: boom",
+    "    bench_test.go:128: scaling TestConvertScaling/onefile: factor=0.97 limit=3 per-diag-1000=21us per-diag-10000=20us",
     "--- FAIL: TestConvertScaling (2.76s)",
-    "    --- PASS: TestConvertScaling/files (1.39s)",
-    "    --- FAIL: TestConvertScaling/onefile (1.36s)",
+    "    --- FAIL: TestConvertScaling/files (1.39s)",
+    "    --- PASS: TestConvertScaling/onefile (1.36s)",
   ].join("\n");
   const g = parseGuards(text);
-  assert.equal(g.length, 2);
-  assert.equal(g[0].ok, true);
-  assert.match(g[0].detail, /factor=0\.97/);
-  assert.equal(g[1].ok, false);
-  assert.match(g[1].detail, /factor=5\.00/);
+  assert.deepEqual(
+    g.map((x) => [x.name, x.ok]),
+    [["TestConvertScaling/files", false], ["TestConvertScaling/onefile", true]],
+  );
+  assert.equal(g[0].detail, "", "a subtest that failed before its scaling line has no factor");
+  assert.match(g[1].detail, /factor=0\.97/);
 });
 
 test("compareReports", () => {
@@ -55,4 +57,20 @@ test("fmtNs", () => {
   assert.equal(fmtNs(1500), "1.50 us");
   assert.equal(fmtNs(2_500_000), "2.50 ms");
   assert.equal(fmtNs(3_000_000_000), "3.00 s");
+});
+
+test("loadReport gives a clear error for a missing file, bad JSON and a non-report", () => {
+  const enoent = () => {
+    throw Object.assign(new Error("x"), { code: "ENOENT" });
+  };
+  assert.throws(() => loadReport("a.json", enoent), /cannot read a\.json: ENOENT/);
+  assert.throws(() => loadReport("a.json", () => "{nope"), /a\.json is not valid JSON/);
+  assert.throws(() => loadReport("a.json", () => "{}"), /not a benchmark report/);
+  assert.deepEqual(loadReport("a.json", () => '{"results": []}'), { results: [] });
+});
+
+test("failedGuards lists only guards that are not ok", () => {
+  const rep = { results: [], guards: [{ name: "a", ok: true }, { name: "b", ok: false, detail: "factor=7" }] };
+  assert.deepEqual(failedGuards(rep).map((g) => g.name), ["b"]);
+  assert.deepEqual(failedGuards({ results: [] }), []);
 });

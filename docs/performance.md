@@ -15,11 +15,14 @@ task bench:java     # tmp/bench/java.json (skipped without a JDK, or with FLDLIN
 task bench:report   # merge what is already in tmp/bench
 ```
 
-Everything runs offline: only the Go toolchain, Node, and (for Java) JDK 21 and
-the Maven cache are needed. The one exception is the `rewrite:dryRun` timing on
-`java/smoke`, which needs the rewrite Maven plugin in the local repository (a
-single `task java:smoke` warms it); if it cannot run, the report records it as
-skipped. Inputs are generated from fixed seeds and are the same on every run.
+The Go and JS parts need only the Go toolchain and Node (after `npm ci`), and
+write only under `tmp/bench` (plus the usual build output of `npm run build`).
+The Java part has side effects beyond `tmp/`: `task bench:java` runs
+`./mvnw install` (a snapshot jar into `~/.m2`, build output in `java/target` and
+`java/smoke/target`), and on a cold Maven cache it downloads dependencies and the
+rewrite Maven plugin, so it needs the network once; after that it runs offline.
+If the `rewrite:dryRun` step cannot run, the report records it as skipped.
+Inputs are generated from fixed seeds and are the same on every run.
 
 | Language | What is measured | Where |
 |----------|------------------|-------|
@@ -59,7 +62,9 @@ same spirit as the fuzz grammar. Nothing is copied from third-party code.
 Every result has `lang`, `name` and `ns_per_op` (a median for JS and Java, the
 `testing.B` mean for Go) and, where it applies, `input` (`unit`, `size`, bytes),
 `allocs_per_op` and `bytes_per_op` (Go only), and `runs`. JS and Java times are
-whole-operation medians converted to nanoseconds.
+whole-operation medians converted to nanoseconds, so Go rows (means) and JS or
+Java rows (medians) are not like for like, and `bench:compare` does not
+distinguish them: compare a language with itself.
 
 ## Compare two runs
 
@@ -115,15 +120,18 @@ Whole analyzer on a generated package (mixed shapes, mean of `testing.B`):
 
 Allocations grow linearly (about 77 per call) but time does not: per-call cost
 rises about 3.3x from 100 to 1000 calls in one function, and about 7x when each
-call sits in its own top-level function. Profiling shows two places:
+call sits in its own top-level function (the guard measured factors of 3.2 to 3.3
+and 6.9 to 7.2 across runs, limit 3). Profiling shows two places:
 `detect.(*Env).client` scans and sorts the whole package scope's names for every
 call (cost grows with the number of top-level declarations), and
 `detect.(*Env).goctx` calls `astutil.PathEnclosingInterval` for every call (cost
 grows with the size of the enclosing function). Real code with a few calls per
 function and a few hundred declarations per package is unaffected in practice;
 a package with many top-level declarations and many calls pays for it. This is
-a finding, not something this change fixes, and the scaling guard reports it
-(`task bench` prints the warning).
+a finding, not something this change fixes (tracked in #102). The two analyzer
+scaling guards are red at this baseline until that is fixed, and `task bench`
+prints the warning; the limit stays strict on purpose, and the guards never gate
+a pull request.
 
 `sarif.Convert` (diagnostics read from memory, one source file per 100 diagnostics
 or all in one file):
@@ -161,11 +169,13 @@ The large file shows parsing dominating: 5 calls in 322 KB cost about as much as
 count. From 100 to 1000 calls the time grows about 13 times for 10 times the
 calls.
 
-The shared detection cache works: the whole plugin (12 rules, not the 20 the
-design notes guessed) took 0.90 to 1.11 times one rule's time over three runs
-(target at most 1.2). The three ESLint rows are within the noise of one another
-on this machine; two earlier runs gave 192 to 201 ms with no rules, 235 to 265 ms with
-one rule and 230 to 293 ms with all. `TIMING=all` still works on ESLint 10.15.0
+The three ESLint rows (the plugin has 12 rules, not the 20 the design notes
+guessed) are within the noise of one another on this machine: runs gave 192 to
+318 ms with no rules, 235 to 330 ms with one rule and 230 to 297 ms with all.
+Dividing all by one is therefore not a reliable pass/fail (it came out between
+0.90 and 1.11 in earlier runs); the report records
+`(all - none) / (one - none)` as an informational number only, and the evidence
+that detection is shared is the `TIMING` table. `TIMING=all` still works on ESLint 10.15.0
 (it prints a per-rule table when the process exits): the first rule that runs
 pays for detection (`bool-variation`, 88.8% of the rule time, 45 ms) and each of
 the other 11 rules costs 0.1 to 1 ms, which is what the shared cache should look
@@ -188,7 +198,7 @@ grows about 100 times for a 10 times larger class (15 ms at 100 calls, 1.5 s at
 enclosing class's members for every call, so the cost scales with the number of
 members times the number of calls. A class with 1,000 methods that each call the
 SDK is far from typical, but it is the size at which the proof is more
-than a third of the whole recipe run (1.5 s of 3.9 s). Again a finding, not fixed here.
+than a third of the whole recipe run (1.5 s of 3.9 s). Again a finding, not fixed here (tracked in #103).
 
 The `rewrite:dryRun` figure includes starting Maven, loading the rewrite plugin and
 parsing one tiny project, so it measures start-up, not per-file cost. A

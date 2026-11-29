@@ -1,18 +1,27 @@
 // Compare two benchmark reports: node scripts/bench/compare.mjs <before.json> <after.json>
 // Prints, per result both reports have, the two times and after/before (above 1 is
-// slower). Informational only: it never fails, because shared runners are noisy and
+// slower), then any scaling guard that was red in either report. Go reports the mean of
+// testing.B, JS and Java the median, so a cross-language row is not like for like. Informational only: it never fails, because shared runners are noisy and
 // the budgets live elsewhere. Compare runs from the same machine. For Go, `benchstat`
 // gives significance tests, but it is not an approved dependency; this is the
 // dependency-free alternative.
 import { readFileSync } from "node:fs";
-import { compareReports, fmtNs } from "./lib.mjs";
+import { compareReports, failedGuards, fmtNs, loadReport } from "./lib.mjs";
 
 const [pa, pb] = process.argv.slice(2);
 if (!pa || !pb) {
   console.error("usage: node scripts/bench/compare.mjs <before.json> <after.json>");
   process.exit(2);
 }
-const { rows, onlyA, onlyB } = compareReports(JSON.parse(readFileSync(pa, "utf8")), JSON.parse(readFileSync(pb, "utf8")));
+let a, b;
+try {
+  a = loadReport(pa, readFileSync);
+  b = loadReport(pb, readFileSync);
+} catch (e) {
+  console.error(`compare: ${e.message}`);
+  process.exit(2);
+}
+const { rows, onlyA, onlyB } = compareReports(a, b);
 const w = Math.max(4, ...rows.map((r) => r.name.length));
 console.log(`${"name".padEnd(w)}  ${"before".padStart(10)}  ${"after".padStart(10)}  ${"after/before".padStart(12)}`);
 for (const r of rows) {
@@ -20,3 +29,6 @@ for (const r of rows) {
 }
 if (onlyA.length) console.log(`\nonly in before: ${onlyA.join(", ")}`);
 if (onlyB.length) console.log(`only in after: ${onlyB.join(", ")}`);
+for (const [label, rep] of [["before", a], ["after", b]]) {
+  for (const g of failedGuards(rep)) console.log(`\nscaling guard red in ${label}: ${g.name}${g.detail ? ` (${g.detail})` : ""}`);
+}
