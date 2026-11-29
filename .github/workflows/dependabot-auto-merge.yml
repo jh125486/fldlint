@@ -118,9 +118,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh pr merge --disable-auto "$PR_URL" || echo "disable-auto returned an error; checking state"
-          state=$(gh pr view "$PR_URL" --json autoMergeRequest --jq .autoMergeRequest)
-          if [ "$state" != "null" ]; then
-            echo "::error::auto-merge is still enabled: $state"
+          # gh prints an empty line (not "null") for a JSON null, so test the
+          # boolean and fail closed on anything but exactly "true".
+          off=$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest == null')
+          if [ "$off" != "true" ]; then
+            echo "::error::auto-merge is not confirmed off (got: '$off')"
             exit 1
           fi
 
@@ -143,8 +145,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh pr merge --disable-auto "$PR_URL" || echo "disable-auto returned an error; checking state"
-          state=$(gh pr view "$PR_URL" --json autoMergeRequest --jq .autoMergeRequest)
-          if [ "$state" != "null" ]; then
-            echo "::error::auto-merge is still enabled: $state"
+          # gh prints an empty line (not "null") for a JSON null, so test the
+          # boolean and fail closed on anything but exactly "true".
+          off=$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest == null')
+          if [ "$off" != "true" ]; then
+            echo "::error::auto-merge is not confirmed off (got: '$off')"
             exit 1
           fi
