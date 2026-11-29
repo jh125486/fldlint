@@ -95,12 +95,15 @@ the PR is already mergeable, so a re-run or a reopened PR can merge right away,
 even if checks that are not required are failing. Dependabot PRs get no review
 bot pass, so required checks are the only automated gate.
 
-Merges made through this workflow use `GITHUB_TOKEN`, so GitHub does not start
-push-triggered workflows for them: an auto-merged bump gets its PR checks but no
-post-merge run on `main`. That is accepted, because the ruleset requires the
-branch to be up to date, so the merged tree is the tree the PR checks tested.
-CodeQL also runs on a weekly schedule, and the next push to `main` runs
-everything.
+Merges made through this workflow are armed with `GITHUB_TOKEN`, and events
+caused by `GITHUB_TOKEN` do not start workflows, so post-merge push workflows
+may not run for an auto-merged bump. This is unverified for asynchronous
+auto-merge: we have not yet observed what happens for an auto-merge armed by
+github-actions. That is acceptable, because the ruleset requires the branch to
+be up to date, so the merged tree is the tree the PR checks tested. CodeQL also
+runs on a weekly schedule, and the next push to `main` runs everything. After
+the first auto-merged bump, check whether `ci.yml` and `codeql.yml` ran on
+`main` and update this note.
 
 ## Dependencies
 

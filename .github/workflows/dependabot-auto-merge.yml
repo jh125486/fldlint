@@ -7,6 +7,11 @@ name: Dependabot auto-merge
 # checks have passed), even if non-required checks are failing. See
 # CONTRIBUTING.md, "Dependabot auto-merge".
 #
+# Post-merge push workflows may not run for these merges (events caused by
+# GITHUB_TOKEN do not start workflows); this is unverified for asynchronous
+# auto-merge armed by github-actions. After the first auto-merged bump, check
+# whether ci.yml and codeql.yml ran on main and update CONTRIBUTING.md.
+#
 # Any event on a Dependabot PR whose sender is not Dependabot (a person or agent
 # pushing a commit, editing the PR) disarms auto-merge via the `disarm` job, so
 # a human edit to a Dependabot branch needs a normal manual merge. Runs of this
