@@ -28,7 +28,8 @@ Each tool follows its ecosystem's conventions, so exit codes differ between them
 
 ## What gets rewritten
 
-Rules are in [`spec/rules.yaml`](spec/rules.yaml). OpenFeature takes the default before the context:
+Rules are in [`spec/rules.yaml`](spec/rules.yaml). OpenFeature takes the
+default before the context:
 
 ```text
 LaunchDarkly:  client.boolVariation(key, context, default)
@@ -73,7 +74,9 @@ Always reported, never edited:
 Inputs are fixtures from [`spec/fixtures/bool-variation/`](spec/fixtures/bool-variation/):
 `aliased-import` (rewritten) and `dynamic-key` (skipped). Setup for each
 command is in [docs/walkthroughs.md](docs/walkthroughs.md); paths in the output
-are shortened. Positions are `line:column`.
+are shortened. Line and column are 1-based. ESLint and the codemod count
+columns in UTF-16 code units; `fldlint` prints the Go byte column, which
+`fldlint-sarif` converts to UTF-16 for SARIF.
 
 ### JS/TS
 

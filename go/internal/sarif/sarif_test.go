@@ -7,8 +7,10 @@ import (
 	"flag"
 	"fmt"
 	"maps"
+	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -588,6 +590,62 @@ func TestConvert(t *testing.T) {
 				t.Fatalf("%v\n%s", err, out)
 			}
 			tt.check(t, d)
+		})
+	}
+}
+
+// TestConvert_uri checks that artifactLocation.uri is a percent-encoded URI
+// reference while the fingerprint keeps the plain normalized path.
+func TestConvert_uri(t *testing.T) {
+	t.Parallel()
+	const src = "package p\n\nfunc f() {\n\t_ = c.BoolVariation(\"k\", c, false)\n}\n"
+	tests := []struct {
+		name      string
+		file      string // as it appears under the scan root
+		wantURI   string
+		wantPath  string // the normalized path the fingerprint uses
+		posixOnly bool   // the file name is not valid on Windows
+	}{
+		{name: "plain", file: "src/a.go", wantURI: "src/a.go", wantPath: "src/a.go"},
+		{name: "unreserved punctuation", file: "a-b_c.d~e/f.go", wantURI: "a-b_c.d~e/f.go", wantPath: "a-b_c.d~e/f.go"},
+		{name: "space", file: "my dir/a b.go", wantURI: "my%20dir/a%20b.go", wantPath: "my dir/a b.go"},
+		{name: "hash", file: "dir#1/a#.go", wantURI: "dir%231/a%23.go", wantPath: "dir#1/a#.go"},
+		{name: "question mark", file: "what?/a.go", wantURI: "what%3F/a.go", wantPath: "what?/a.go", posixOnly: true},
+		{name: "percent", file: "100%/a%20b.go", wantURI: "100%25/a%2520b.go", wantPath: "100%/a%20b.go"},
+		{name: "non-ASCII", file: "caf\u00e9/\U0001F600.go", wantURI: "caf%C3%A9/%F0%9F%98%80.go", wantPath: "caf\u00e9/\U0001F600.go"},
+		{name: "colon in first segment", file: "c:x/a.go", wantURI: "c%3Ax/a.go", wantPath: "c:x/a.go", posixOnly: true},
+		{name: "backslash separator", file: `dir\sub dir\a.go`, wantURI: "dir/sub%20dir/a.go", wantPath: "dir/sub dir/a.go", posixOnly: true},
+		{name: "mixed separators", file: `dir\sub#/a.go`, wantURI: "dir/sub%23/a.go", wantPath: "dir/sub#/a.go", posixOnly: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if tt.posixOnly && runtime.GOOS == "windows" {
+				t.Skip("file name is not valid on Windows")
+			}
+			root := t.TempDir()
+			abs := filepath.Join(root, tt.file)
+			out, err := sarif.Convert(strings.NewReader(diagJSON([3]string{"bool-variation", abs + ":4:6", "m"})), sarif.Options{
+				Root:     root,
+				ReadFile: memFS(map[string]string{abs: src}),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var d resultDoc
+			if err := json.Unmarshal(out, &d); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			r := d.Runs[0].Results[0]
+			if got := r.Locations[0].PhysicalLocation.ArtifactLocation.URI; got != tt.wantURI {
+				t.Errorf("uri = %q, want %q", got, tt.wantURI)
+			}
+			if _, err := url.Parse(tt.wantURI); err != nil {
+				t.Errorf("uri %q is not a valid URI reference: %v", tt.wantURI, err)
+			}
+			if got, want := r.PartialFingerprints["fldlint/fingerprint"], fp("bool-variation", tt.wantPath, strp("k"), 0); got != want {
+				t.Errorf("fingerprint = %s, want %s (computed from the unencoded path)", got, want)
+			}
 		})
 	}
 }
