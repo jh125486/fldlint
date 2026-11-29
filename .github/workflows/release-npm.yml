@@ -17,6 +17,9 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+    outputs:
+      # JSON map of tarball filename to sha512 integrity, recomputed by `publish`.
+      digests: ${{ steps.pack.outputs.digests }}
 
     steps:
       - name: Validate release input
@@ -86,6 +89,7 @@ jobs:
           NODE
 
       - name: Build and pack npm packages
+        id: pack
         working-directory: js
         shell: bash
         run: |
@@ -100,6 +104,19 @@ jobs:
           npm pack --ignore-scripts --json --pack-destination "$RUNNER_TEMP/fldlint-npm" \
             --workspace @fldlint/spec --workspace @fldlint/core --workspace eslint-plugin-fldlint \
             > "$RUNNER_TEMP/fldlint-npm/pack.json"
+          node --input-type=module <<'NODE'
+          import { createHash } from "node:crypto";
+          import { appendFileSync, readFileSync } from "node:fs";
+          import { basename, join } from "node:path";
+
+          const directory = join(process.env.RUNNER_TEMP, "fldlint-npm");
+          const digests = {};
+          for (const entry of JSON.parse(readFileSync(join(directory, "pack.json"), "utf8"))) {
+            if (basename(entry.filename) !== entry.filename) throw new Error(`Unsafe tarball name ${entry.filename}`);
+            digests[entry.filename] = `sha512-${createHash("sha512").update(readFileSync(join(directory, entry.filename))).digest("base64")}`;
+          }
+          appendFileSync(process.env.GITHUB_OUTPUT, `digests=${JSON.stringify(digests)}\n`);
+          NODE
 
       - name: Upload verified npm tarballs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -127,7 +144,6 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '26'
-          registry-url: https://registry.npmjs.org/
           package-manager-cache: false
 
       - name: Download verified npm tarballs
@@ -140,20 +156,24 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.tag }}
           RELEASE_SHA: ${{ github.sha }}
+          BUILD_DIGESTS: ${{ needs.build.outputs.digests }}
         run: |
           node --input-type=module <<'NODE'
           import assert from "node:assert/strict";
+          import { createHash } from "node:crypto";
           import { execFileSync } from "node:child_process";
           import { readFileSync } from "node:fs";
-          import { join } from "node:path";
+          import { basename, join } from "node:path";
 
           const directory = join(process.env.RUNNER_TEMP, "fldlint-npm");
           const packed = JSON.parse(readFileSync(join(directory, "pack.json"), "utf8"));
           const version = process.env.RELEASE_TAG.slice("eslint-plugin-fldlint-v".length);
           const commit = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
           assert.equal(commit, process.env.RELEASE_SHA, "Release tag must match the OIDC provenance commit");
+          const built = JSON.parse(process.env.BUILD_DIGESTS);
           const expected = ["@fldlint/spec", "@fldlint/core", "eslint-plugin-fldlint"];
           assert.equal(packed.length, expected.length);
+          assert.equal(Object.keys(built).length, expected.length);
           for (let index = 0; index < expected.length; index += 1) {
             const name = expected[index];
             const entry = packed[index];
@@ -161,6 +181,11 @@ jobs:
             assert.equal(entry.version, version);
             assert.ok(entry.files.some(({ path }) => path === "dist/NOTICE"), `Missing NOTICE for ${name}`);
             assert.match(entry.integrity, /^sha512-[A-Za-z0-9+/]{86}==$/);
+            assert.equal(basename(entry.filename), entry.filename, `Unsafe tarball name for ${name}`);
+            // The downloaded bytes must match both the build job's output and pack.json.
+            const actual = `sha512-${createHash("sha512").update(readFileSync(join(directory, entry.filename))).digest("base64")}`;
+            assert.equal(actual, built[entry.filename], `Tarball differs from the build job digest for ${name}`);
+            assert.equal(actual, entry.integrity, `Tarball differs from pack.json integrity for ${name}`);
           }
           NODE
 
@@ -171,7 +196,7 @@ jobs:
           import assert from "node:assert/strict";
           import { execFileSync } from "node:child_process";
           import { readFileSync } from "node:fs";
-          import { join } from "node:path";
+          import { basename, join } from "node:path";
 
           const directory = join(process.env.RUNNER_TEMP, "fldlint-npm");
           const packed = JSON.parse(readFileSync(join(directory, "pack.json"), "utf8"));
@@ -222,6 +247,7 @@ jobs:
             const url = `${registry}/${name.replace("/", "%2f")}/${entry.version}`;
             const response = await registryFetch(url);
             if (response.status === 404) {
+              assert.equal(basename(entry.filename), entry.filename, `Unsafe tarball name for ${name}`);
               pending.push(join(directory, entry.filename));
               continue;
             }
