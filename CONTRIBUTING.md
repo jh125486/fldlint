@@ -83,7 +83,10 @@ by Dependabot and has a verified signature (`.github/scripts/verify-pr-commits.m
 bumps it also checks (`.github/scripts/verify-action-pins.mjs`) that each changed
 `uses: owner/repo@<sha> # vX.Y.Z` line pins the full commit SHA that the
 upstream tag points at. If a later run finds the PR ineligible or a check fails,
-the workflow disables auto-merge again.
+the workflow disables auto-merge again. Any event on a Dependabot PR sent by
+someone other than Dependabot (a person or agent pushing a commit, or editing
+the PR) disarms auto-merge through a second job, so a human edit to a Dependabot
+branch needs a normal manual merge.
 
 The workflow only requests the merge; it does not wait for anything itself. The
 repository ruleset is the gate: squash only, required checks, resolved review

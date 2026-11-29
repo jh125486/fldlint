@@ -6,9 +6,15 @@ name: Dependabot auto-merge
 # PR is already mergeable (for example a re-run or a reopened PR whose required
 # checks have passed), even if non-required checks are failing. See
 # CONTRIBUTING.md, "Dependabot auto-merge".
+#
+# Any event on a Dependabot PR whose sender is not Dependabot (a person or agent
+# pushing a commit, editing the PR) disarms auto-merge via the `disarm` job, so
+# a human edit to a Dependabot branch needs a normal manual merge. Runs of this
+# workflow are serialized per PR and the newer event cancels the older one, so
+# the latest event decides.
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, edited]
 
 permissions: {}
 
@@ -52,6 +58,7 @@ jobs:
           set -euo pipefail
           eligible=false
           if [ "$UPDATE_TYPE" != "version-update:semver-major" ] \
+            && [ -n "$DEPS_JSON" ] \
             && [ "$(jq 'length' <<<"$DEPS_JSON")" -gt 0 ] \
             && jq -e 'all(.[]; .updateType == "version-update:semver-patch" or .updateType == "version-update:semver-minor")' <<<"$DEPS_JSON" >/dev/null; then
             eligible=true
@@ -97,9 +104,42 @@ jobs:
 
       # A later push can make an already-armed PR ineligible; never leave
       # auto-merge enabled on a failed or ineligible run.
+      # The disable call may error when auto-merge was never enabled; what
+      # matters is that the post-check shows it is not armed.
       - name: Disable auto-merge when ineligible or failed
         if: failure() || steps.gate.outputs.eligible != 'true'
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh pr merge --disable-auto "$PR_URL" || echo "auto-merge was not enabled or could not be disabled"
+        run: |
+          gh pr merge --disable-auto "$PR_URL" || echo "disable-auto returned an error; checking state"
+          state=$(gh pr view "$PR_URL" --json autoMergeRequest --jq .autoMergeRequest)
+          if [ "$state" != "null" ]; then
+            echo "::error::auto-merge is still enabled: $state"
+            exit 1
+          fi
+
+  # A person or agent touching a Dependabot PR skips the job above, so this job
+  # disarms any auto-merge armed by an earlier Dependabot run. No checkout and
+  # no third-party actions.
+  disarm:
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]'
+      && github.event.sender.id != 49699333
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Disable auto-merge and verify
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh pr merge --disable-auto "$PR_URL" || echo "disable-auto returned an error; checking state"
+          state=$(gh pr view "$PR_URL" --json autoMergeRequest --jq .autoMergeRequest)
+          if [ "$state" != "null" ]; then
+            echo "::error::auto-merge is still enabled: $state"
+            exit 1
+          fi
