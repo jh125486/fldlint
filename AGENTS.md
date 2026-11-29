@@ -79,7 +79,8 @@ Docs-only changes need no task run.
 4. Repeat until a round comes back clean.
 5. Merge (when authorized, see above) only when every configured review bot
    has reviewed the current head, required checks pass, merge state is CLEAN
-   and no threads are unresolved.
+   and no threads are unresolved. Exception: Dependabot PRs get no review-bot
+   pass; for them the required checks are the gate, per the owner's policy.
 
 ## Issues
 

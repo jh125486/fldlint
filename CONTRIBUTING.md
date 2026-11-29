@@ -72,17 +72,25 @@ If you change `spec/rules.yaml`, run
 ## Dependabot auto-merge
 
 `.github/workflows/dependabot-auto-merge.yml` runs on Dependabot pull requests
-only and enables squash auto-merge when every updated dependency is a patch or
-minor bump. It does nothing for major bumps, for updates whose type cannot be
-determined, or for any non-Dependabot PR; those go to the owner.
+only (author and event actor must both be `dependabot[bot]`) and requests squash
+auto-merge when every updated dependency is a patch or minor bump. It does
+nothing for major bumps, for updates whose type cannot be determined, or for any
+non-Dependabot PR; those go to the owner.
 
-For GitHub Actions bumps it first checks (`.github/scripts/verify-action-pins.mjs`)
-that each changed `uses: owner/repo@<sha> # vX.Y.Z` line pins the full commit
-SHA that the upstream tag points at, and refuses to enable auto-merge if not.
+Before requesting auto-merge it checks that every commit on the PR is authored
+by Dependabot and has a verified signature (`.github/scripts/verify-pr-commits.mjs`;
+`dependabot/fetch-metadata` only looks at the first commit). For GitHub Actions
+bumps it also checks (`.github/scripts/verify-action-pins.mjs`) that each changed
+`uses: owner/repo@<sha> # vX.Y.Z` line pins the full commit SHA that the
+upstream tag points at. If a later run finds the PR ineligible or a check fails,
+the workflow disables auto-merge again.
 
-The workflow only requests auto-merge. The repository's "Allow auto-merge"
-setting and the ruleset's required checks decide whether and when the PR
-actually merges.
+The workflow only requests the merge; it does not wait for anything itself. The
+repository ruleset is the gate: squash only, required checks, resolved review
+threads and an up-to-date branch. `gh pr merge --auto` merges immediately when
+the PR is already mergeable, so a re-run or a reopened PR can merge right away,
+even if checks that are not required are failing. Dependabot PRs get no review
+bot pass, so required checks are the only automated gate.
 
 ## Dependencies
 

@@ -1,8 +1,11 @@
 name: Dependabot auto-merge
 
-# Enables squash auto-merge on Dependabot patch and minor PRs. The repository's
-# "Allow auto-merge" setting and the ruleset's required checks decide whether
-# and when the merge actually happens (see CONTRIBUTING.md, "Dependabot").
+# Requests squash auto-merge on Dependabot patch and minor PRs. This workflow
+# only asks; the ruleset decides (squash only, required checks, resolved
+# threads, up-to-date branch). `gh pr merge --auto` merges immediately when the
+# PR is already mergeable (for example a re-run or a reopened PR whose required
+# checks have passed), even if non-required checks are failing. See
+# CONTRIBUTING.md, "Dependabot auto-merge".
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -15,22 +18,30 @@ concurrency:
 
 jobs:
   auto-merge:
-    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    # Both the PR author and the actor of this event must be Dependabot (the
+    # event sender is matched by its numeric id, 49699333, as zizmor requires), so a
+    # person pushing onto a Dependabot branch does not run this job.
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]'
+      && github.event.sender.id == 49699333
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
       pull-requests: write
     steps:
+      # fetch-metadata only inspects the first commit; the commit check below
+      # covers the rest.
       - name: Fetch Dependabot metadata
         id: metadata
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      # Every updated dependency must be patch or minor. An unknown or empty
-      # type (outside GitHub Actions) means no auto-merge. The group's headline
-      # update-type is also checked.
+      # Every updated dependency must be patch or minor, and the PR's headline
+      # update-type must not be major (redundant with the per-dependency check
+      # on purpose: either alone is enough to block). An empty or unknown type
+      # means no auto-merge.
       - name: Decide eligibility
         id: gate
         env:
@@ -48,21 +59,34 @@ jobs:
           echo "eligible=$eligible" >> "$GITHUB_OUTPUT"
           echo "pins=$([ "$ECOSYSTEM" = github_actions ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
-      # Trusted script from the base commit, never from the PR head.
-      - name: Check out verification script
-        if: steps.gate.outputs.eligible == 'true' && steps.gate.outputs.pins == 'true'
+      # Trusted scripts from the base commit, never from the PR head.
+      - name: Check out verification scripts
+        if: steps.gate.outputs.eligible == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           sparse-checkout: .github/scripts
           persist-credentials: false
 
+      - name: Verify every commit is a verified Dependabot commit
+        if: steps.gate.outputs.eligible == 'true'
+        env:
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${REPO}/pulls/${PR_NUMBER}/commits" --paginate --slurp \
+            | node .github/scripts/verify-pr-commits.mjs
+
       - name: Verify action pins match upstream tags
         if: steps.gate.outputs.eligible == 'true' && steps.gate.outputs.pins == 'true'
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh pr diff "$PR_URL" | node .github/scripts/verify-action-pins.mjs
+        run: |
+          set -euo pipefail
+          gh pr diff "$PR_URL" | node .github/scripts/verify-action-pins.mjs
 
       - name: Enable squash auto-merge
         if: steps.gate.outputs.eligible == 'true'
@@ -70,3 +94,12 @@ jobs:
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh pr merge --auto --squash "$PR_URL"
+
+      # A later push can make an already-armed PR ineligible; never leave
+      # auto-merge enabled on a failed or ineligible run.
+      - name: Disable auto-merge when ineligible or failed
+        if: failure() || steps.gate.outputs.eligible != 'true'
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh pr merge --disable-auto "$PR_URL" || echo "auto-merge was not enabled or could not be disabled"

@@ -11,15 +11,23 @@ import { fileURLToPath } from "node:url";
 
 const SHA = /^[0-9a-f]{40}$/;
 const USES = /^\+\s*(?:-\s+)?uses:\s*(\S+?)\s*(?:#\s*(\S+))?\s*$/;
+// Anything that looks like a `uses` key (flow style, quoted key, trailing text)
+// but does not parse strictly is an error: fail closed.
+const LOOSE_USES = /\buses\s*["']?\s*:/;
+const OWNER = /^[A-Za-z0-9-]+$/;
+const REPO = /^[A-Za-z0-9._-]+$/;
 
 // Returns {entries, errors} for the added `uses:` lines of a unified diff.
 export function parseChangedUses(diff) {
   const entries = [];
   const errors = [];
   for (const line of diff.split("\n")) {
-    if (line.startsWith("+++")) continue;
-    const m = USES.exec(line.replace(/\r$/, ""));
-    if (!m) continue;
+    if (!line.startsWith("+")) continue;
+    const m = USES.exec(line);
+    if (!m) {
+      if (LOOSE_USES.test(line)) errors.push(`unparsable uses line: ${line.slice(1).trim()}`);
+      continue;
+    }
     const [, ref, comment] = m;
     if (ref.startsWith("./")) continue;
     if (ref.startsWith("docker://")) {
@@ -33,8 +41,8 @@ export function parseChangedUses(diff) {
     }
     const [owner, repo] = ref.slice(0, at).split("/");
     const sha = ref.slice(at + 1);
-    if (!owner || !repo) {
-      errors.push(`cannot parse owner/repo in: ${ref}`);
+    if (!OWNER.test(owner ?? "") || !REPO.test(repo ?? "") || repo === "." || repo === "..") {
+      errors.push(`invalid owner/repo in: ${ref}`);
       continue;
     }
     if (!SHA.test(sha)) {
