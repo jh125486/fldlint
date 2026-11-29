@@ -37,6 +37,12 @@ while IFS= read -r p || [ -n "$p" ]; do
     spec/* | Taskfile.yml | .github/* | .mise.toml | .tool-versions | go.work | go.work.sum \
       | package.json | package-lock.json | pnpm-lock.yaml | pnpm-workspace.yaml | yarn.lock \
       | pom.xml | build.gradle | build.gradle.kts | settings.gradle | settings.gradle.kts) all ;;
+    # End-to-end scenarios: the Go ones run in go:test, the JS and Java ones in the e2e
+    # job; their shared runner (e2e/run.mjs and anything else at the top) feeds both.
+    e2e/go/*) go=true ;;
+    e2e/js/*) js=true ;;
+    e2e/java/*) java=true ;;
+    e2e/*) js=true java=true ;;
     # Documentation outside the code trees.
     docs/* | *.md) continue ;;
     # Unknown: run everything.

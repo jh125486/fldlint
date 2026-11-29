@@ -226,6 +226,47 @@ tasks:
       - task: java:smoke
         vars: {UPDATE: "1"}
 
+  e2e:go:
+    desc: Go end-to-end scenarios (e2e/go through the real tools, offline). Also run by go:test and so by 'task check'
+    cmds:
+      - cd go && go test -race -count=1 ./e2e
+
+  e2e:js:
+    desc: JS end-to-end scenarios (e2e/js, the ESLint plugin and the codemod through npx codemod; needs network). Not part of 'task check'; CI runs it in the e2e job
+    deps: [js:install]
+    cmds:
+      - cd js && npm run build --silent
+      - node e2e/run.mjs js {{.CLI_ARGS}}
+
+  e2e:java:
+    desc: Java end-to-end scenarios (e2e/java, rewrite-maven-plugin on multi-module and edge projects; installs a local snapshot first; FLDLINT_SKIP_JAVA=1 skips). Not part of 'task check'; CI runs it in the e2e job
+    cmds:
+      - |
+        if [ "$FLDLINT_SKIP_JAVA" = "1" ]; then echo "e2e:java skipped (FLDLINT_SKIP_JAVA=1)"; exit 0; fi
+        set -e
+        (cd java && ./mvnw -B -q -DskipTests install)
+        node e2e/run.mjs java {{.CLI_ARGS}}
+
+  e2e:
+    desc: All end-to-end scenarios (e2e:go, e2e:js, e2e:java)
+    cmds:
+      - task: e2e:go
+      - task: e2e:js
+      - task: e2e:java
+
+  e2e:update:
+    desc: Rewrite the expected files under e2e/ from the observed tool output, then review the diff (exit codes in scenario.json are never rewritten)
+    deps: [js:install]
+    cmds:
+      - cd go && go test -count=1 ./e2e -run TestE2E -update
+      - cd js && npm run build --silent
+      - node e2e/run.mjs js --update
+      - |
+        if [ "$FLDLINT_SKIP_JAVA" = "1" ]; then echo "e2e:update: java skipped (FLDLINT_SKIP_JAVA=1)"; exit 0; fi
+        set -e
+        (cd java && ./mvnw -B -q -DskipTests install)
+        node e2e/run.mjs java --update
+
   corpus:
     desc: Real-repo corpus (spec/corpus.json; needs network, git, Go, Node, JDK 21), read-only dry runs, fixes applied in temp copies only, then compare with spec/corpus-snapshot.json. Not part of 'task check'. Extra args go to the runner, e.g. 'task corpus -- --only hello-go'
     deps: [js:install]

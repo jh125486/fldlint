@@ -1,0 +1,75 @@
+$ fldlint -json ./...
+exit: 0
+--- stdout
+{
+	"example.com/symlinks/linkfile": {
+		"fldlint": [
+			{
+				"category": "bool-variation",
+				"posn": "<tmp>/project/linkfile/real.go:15:11",
+				"end": "<tmp>/project/linkfile/real.go:15:71",
+				"message": "Migrate boolean flag \"real-flag\" to OpenFeature",
+				"suggested_fixes": [
+					{
+						"message": "Migrate boolean flag \"real-flag\" to OpenFeature",
+						"edits": [
+							{
+								"filename": "<tmp>/project/linkfile/real.go",
+								"start": 22,
+								"end": 22,
+								"new": "\n\t\"context\"\n"
+							},
+							{
+								"filename": "<tmp>/project/linkfile/real.go",
+								"start": 23,
+								"end": 77,
+								"new": ""
+							},
+							{
+								"filename": "<tmp>/project/linkfile/real.go",
+								"start": 313,
+								"end": 373,
+								"new": "client.BooleanValue(context.TODO(), \"real-flag\", false, openfeature.NewEvaluationContext(userKey, nil))"
+							}
+						]
+					}
+				]
+			}
+		]
+	},
+	"example.com/symlinks/real": {
+		"fldlint": [
+			{
+				"category": "bool-variation",
+				"posn": "<tmp>/project/real/real.go:15:11",
+				"end": "<tmp>/project/real/real.go:15:71",
+				"message": "Migrate boolean flag \"real-flag\" to OpenFeature",
+				"suggested_fixes": [
+					{
+						"message": "Migrate boolean flag \"real-flag\" to OpenFeature",
+						"edits": [
+							{
+								"filename": "<tmp>/project/real/real.go",
+								"start": 22,
+								"end": 22,
+								"new": "\n\t\"context\"\n"
+							},
+							{
+								"filename": "<tmp>/project/real/real.go",
+								"start": 23,
+								"end": 77,
+								"new": ""
+							},
+							{
+								"filename": "<tmp>/project/real/real.go",
+								"start": 313,
+								"end": 373,
+								"new": "client.BooleanValue(context.TODO(), \"real-flag\", false, openfeature.NewEvaluationContext(userKey, nil))"
+							}
+						]
+					}
+				]
+			}
+		]
+	}
+}

@@ -1,0 +1,55 @@
+{
+  "description": "The LaunchDarklyUsage datatable fingerprints are identical across two runs and unchanged by an edit to unrelated lines (the call lines move, the fingerprints do not).",
+  "projectFrom": "multi-module",
+  "steps": [
+    {
+      "name": "usage",
+      "run": [
+        "mvn",
+        "org.openrewrite.maven:rewrite-maven-plugin:6.46.1:dryRun",
+        "-Drewrite.activeRecipes=io.github.jh125486.fldlint.FindLaunchDarklyUsage",
+        "-Drewrite.exportDatatables=true"
+      ],
+      "exit": 0,
+      "noRecord": true,
+      "capture": "target/rewrite/datatables/*/io.github.jh125486.fldlint.LaunchDarklyUsage.csv"
+    },
+    {
+      "name": "usage-again",
+      "run": [
+        "mvn",
+        "org.openrewrite.maven:rewrite-maven-plugin:6.46.1:dryRun",
+        "-Drewrite.activeRecipes=io.github.jh125486.fldlint.FindLaunchDarklyUsage",
+        "-Drewrite.exportDatatables=true"
+      ],
+      "exit": 0,
+      "noRecord": true,
+      "capture": "target/rewrite/datatables/*/io.github.jh125486.fldlint.LaunchDarklyUsage.csv",
+      "sameFingerprintsAs": "usage"
+    },
+    {
+      "name": "edit-unrelated",
+      "edit": [
+        {
+          "file": "app/src/main/java/e2e/app/Skips.java",
+          "prepend": "// An unrelated edit that moves every line down.\n\n"
+        }
+      ],
+      "tree": "edited"
+    },
+    {
+      "name": "usage-edited",
+      "run": [
+        "mvn",
+        "org.openrewrite.maven:rewrite-maven-plugin:6.46.1:dryRun",
+        "-Drewrite.activeRecipes=io.github.jh125486.fldlint.FindLaunchDarklyUsage",
+        "-Drewrite.exportDatatables=true"
+      ],
+      "exit": 0,
+      "noRecord": true,
+      "capture": "target/rewrite/datatables/*/io.github.jh125486.fldlint.LaunchDarklyUsage.csv",
+      "sameFingerprintsAs": "usage",
+      "tree": "edited"
+    }
+  ]
+}

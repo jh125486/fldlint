@@ -1,0 +1,61 @@
+{
+  "description": "An npm workspace with TypeScript project references: rewritable calls, a computed key, a non-ASCII prefix, a file with no LaunchDarkly usage, and clients created in another file or package (not detected, so not reported). ESLint with the recommended preset: warnings exit 0, --max-warnings 0 exits 1, --fix, and the fixer again. The tsc build is not run: it needs the SDK packages from the registry.",
+  "steps": [
+    {
+      "name": "eslint",
+      "run": [
+        "eslint",
+        "."
+      ],
+      "exit": 0
+    },
+    {
+      "name": "eslint-max-warnings",
+      "run": [
+        "eslint",
+        "--max-warnings",
+        "0",
+        "."
+      ],
+      "exit": 1
+    },
+    {
+      "name": "eslint-fix-dry-run",
+      "run": [
+        "eslint",
+        "--fix-dry-run",
+        "."
+      ],
+      "exit": 0,
+      "tree": "unchanged"
+    },
+    {
+      "name": "eslint-fix",
+      "run": [
+        "eslint",
+        "--fix",
+        "."
+      ],
+      "exit": 0,
+      "tree": "fixed"
+    },
+    {
+      "name": "eslint-after",
+      "run": [
+        "eslint",
+        "."
+      ],
+      "exit": 0
+    },
+    {
+      "name": "eslint-fix-again",
+      "run": [
+        "eslint",
+        "--fix",
+        "."
+      ],
+      "exit": 0,
+      "tree": "fixed"
+    }
+  ]
+}

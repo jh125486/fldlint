@@ -1,0 +1,78 @@
+{
+  "description": "A UTF-8 BOM, CRLF line endings, and a very long line with non-ASCII text before the call. Byte columns in fldlint output, UTF-16 columns in SARIF; the rewrite compiles and is idempotent.",
+  "steps": [
+    {
+      "name": "build-before",
+      "run": [
+        "go",
+        "build",
+        "./..."
+      ],
+      "exit": 0
+    },
+    {
+      "name": "report",
+      "run": [
+        "fldlint",
+        "./..."
+      ],
+      "exit": 3
+    },
+    {
+      "name": "json",
+      "run": [
+        "fldlint",
+        "-json",
+        "./..."
+      ],
+      "exit": 0
+    },
+    {
+      "name": "sarif",
+      "run": [
+        "fldlint-sarif",
+        "-root",
+        "."
+      ],
+      "stdinFrom": "json",
+      "exit": 0
+    },
+    {
+      "name": "fix",
+      "run": [
+        "fldlint",
+        "-fix",
+        "./..."
+      ],
+      "exit": 0,
+      "tree": "fixed"
+    },
+    {
+      "name": "build-after",
+      "run": [
+        "go",
+        "build",
+        "./..."
+      ],
+      "exit": 0
+    },
+    {
+      "name": "fix-again",
+      "run": [
+        "fldlint",
+        "-fix",
+        "./..."
+      ],
+      "exit": 0,
+      "tree": "fixed"
+    },
+    {
+      "name": "report-after",
+      "run": [
+        "fldlint",
+        "./..."
+      ],
+      "exit": 0
+    }
+  ]
+}

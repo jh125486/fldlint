@@ -1,0 +1,5 @@
+$ go build ./...
+exit: 1
+--- stderr
+# example.com/syntax-error/syntax
+syntax/syntax.go:19:14: syntax error: unexpected {, expected )

@@ -1,0 +1,71 @@
+{
+  "description": "A project that does not compile before the run: a UTF-8 BOM, invalid UTF-8 in a comment, and a syntax error, next to a good file. The no-fork goals (which do not compile first) process every parseable file, report the file with the syntax error, and leave it untouched; the build is no worse afterwards.",
+  "steps": [
+    {
+      "name": "compile-before",
+      "run": [
+        "mvn",
+        "-q",
+        "compile"
+      ],
+      "exit": 1,
+      "noRecord": true,
+      "contains": [
+        "COMPILATION ERROR"
+      ]
+    },
+    {
+      "name": "dry-run",
+      "run": [
+        "mvn",
+        "org.openrewrite.maven:rewrite-maven-plugin:6.46.1:dryRunNoFork",
+        "-Drewrite.activeRecipes=io.github.jh125486.fldlint.MigrateLaunchDarklyToOpenFeature,io.github.jh125486.fldlint.FindLaunchDarklyUsage"
+      ],
+      "exit": 0,
+      "noRecord": true,
+      "patch": "target/rewrite/rewrite.patch",
+      "contains": [
+        "There were problems parsing src/main/java/e2e/edge/Syntax.java"
+      ],
+      "tree": "unchanged"
+    },
+    {
+      "name": "run",
+      "run": [
+        "mvn",
+        "org.openrewrite.maven:rewrite-maven-plugin:6.46.1:runNoFork",
+        "-Drewrite.activeRecipes=io.github.jh125486.fldlint.MigrateLaunchDarklyToOpenFeature"
+      ],
+      "exit": 0,
+      "noRecord": true,
+      "contains": [
+        "There were problems parsing src/main/java/e2e/edge/Syntax.java"
+      ],
+      "tree": "fixed"
+    },
+    {
+      "name": "compile-after",
+      "run": [
+        "mvn",
+        "-q",
+        "compile"
+      ],
+      "exit": 1,
+      "noRecord": true,
+      "contains": [
+        "COMPILATION ERROR"
+      ]
+    },
+    {
+      "name": "run-again",
+      "run": [
+        "mvn",
+        "org.openrewrite.maven:rewrite-maven-plugin:6.46.1:runNoFork",
+        "-Drewrite.activeRecipes=io.github.jh125486.fldlint.MigrateLaunchDarklyToOpenFeature"
+      ],
+      "exit": 0,
+      "noRecord": true,
+      "tree": "fixed"
+    }
+  ]
+}

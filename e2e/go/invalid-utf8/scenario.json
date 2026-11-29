@@ -1,0 +1,51 @@
+{
+  "description": "A file with invalid UTF-8 (a Latin-1 byte in a comment): the Go toolchain rejects it, so it is reported as a load error, the other package is still fixed, and the bad file is untouched byte for byte.",
+  "steps": [
+    {
+      "name": "build-before",
+      "run": [
+        "go",
+        "build",
+        "./..."
+      ],
+      "exit": 1
+    },
+    {
+      "name": "report",
+      "run": [
+        "fldlint",
+        "./..."
+      ],
+      "exit": 1
+    },
+    {
+      "name": "json",
+      "run": [
+        "fldlint",
+        "-json",
+        "./..."
+      ],
+      "exit": 1
+    },
+    {
+      "name": "fix",
+      "run": [
+        "fldlint",
+        "-fix",
+        "./..."
+      ],
+      "exit": 1,
+      "tree": "fixed"
+    },
+    {
+      "name": "build-after",
+      "run": [
+        "go",
+        "build",
+        "./..."
+      ],
+      "exit": 1,
+      "sameOutputAs": "build-before"
+    }
+  ]
+}

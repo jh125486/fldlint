@@ -1,0 +1,137 @@
+# End-to-end scenarios
+
+`spec/fixtures` holds small single-file cases that every engine runs through its
+own harness ([ADR 007](adr/007-shape-tag-coverage-reference-rule-only.md)). That
+proves the rules, not the tools. `e2e/` holds small multi-file projects that are
+run through the real tools, with the diagnostics, exit codes and rewritten files
+compared exactly.
+
+## Layout
+
+```
+e2e/
+  run.mjs                 runner for the JS and Java scenarios
+  go/<scenario>/          Go scenarios, run by go/e2e/e2e_test.go
+  js/<scenario>/          JS scenarios, run by e2e/run.mjs js
+  java/<scenario>/        Java scenarios, run by e2e/run.mjs java
+    scenario.json         the steps (commands, required exit codes, checks)
+    project/              the project the tools run on (a scenario may reuse another's with "projectFrom")
+    expected/             observed output: <step>.txt, <step>.patch, <step>.csv, <name>.tree/
+```
+
+Projects reuse files from `spec/fixtures` where they can (the `Before.java`,
+`input.go` and `input.ts` of `aliased-import`, `dynamic-key` and
+`non-ascii-prefix`), so an expectation stays traceable to a shared case.
+
+A runner copies `project/` to a temp directory, runs the steps in order with the
+real tools, and compares. Nothing is written back to `project/`.
+
+## Running
+
+| Task | Does |
+|------|------|
+| `task e2e:go` | Go scenarios, offline: builds `fldlint`, `fldlint-fix` and `fldlint-sarif`, then runs them, `go vet -vettool`, `go fix -fixtool` and `go build` against the SDK stubs of `go/golangci/testdata/stubs`. Also run by `task go:test`, so `task check` covers it |
+| `task e2e:js` | Builds `js/` and runs the ESLint plugin (recommended preset) and the codemod through `npx codemod`. Needs `npm ci` (done by the task) and network for `npx codemod` |
+| `task e2e:java` | Installs a local snapshot of the recipes, then runs `rewrite-maven-plugin` on the Java projects. Needs JDK 21 and network or a warm Maven repository. `FLDLINT_SKIP_JAVA=1` skips it |
+| `task e2e` | All three |
+| `task e2e:update` | Rewrites the expected files from the observed output; review the diff |
+
+`task e2e:js -- --only mixed` and `task e2e:java -- --only edge` run one
+scenario. The JS and Java scenarios run in the `e2e` CI job, which is gated by
+the changed-paths classifier (`.github/scripts/classify-changes.sh`): a change
+under `e2e/js` or `e2e/java` turns on the `js` or `java` flag, one under `e2e/go`
+turns on `go`, and any other file under `e2e/` turns on both `js` and `java`.
+
+## Scenarios
+
+| Ecosystem | Scenario | Covers |
+|-----------|----------|--------|
+| Go | `mixed` | Several packages and files; rewrites, skips, a package with no LaunchDarkly usage that stays byte-identical, a client created in one file and used in another, a client from another package; `fldlint` (exit 3), `-json`, `fldlint-sarif` on the real `-json` output (UTF-16 columns, fingerprints), `go vet -vettool`, `go vet -json` into `fldlint-sarif`, `go fix -diff`, `-fix -diff`, `-fix`, `go build` and `go vet` after the fix, the fixer on its own output |
+| Go | `mixed-vet-fix`, `mixed-go-fix` | The same rewrite through `go vet -fix` and `go fix`, compiling, idempotent |
+| Go | `mixed-fingerprints` | Two runs give identical SARIF; an edit to unrelated lines moves positions but not fingerprints; the shared baseline marks every result `unchanged` |
+| Go | `broken-build`, `syntax-error`, `invalid-utf8` | A package that does not compile or parse before the run: the error is reported, the other package is still fixed, the broken file is untouched and the build is no worse |
+| Go | `encoding` | BOM, CRLF, a very long line with non-ASCII text before the call |
+| Go | `symlinks` | A symlinked file in a package and a symlinked directory |
+| JS | `mixed` | An npm workspace with TypeScript project references; `eslint` (exit 0), `--max-warnings 0` (exit 1), `--fix-dry-run`, `--fix`, `--fix` again; clients created in another file or package |
+| JS | `mixed-codemod` | The same rewrite through `npx codemod`, then again with nothing to change |
+| JS | `mixed-fingerprints` | Fingerprints computed with `@fldlint/core` are stable across runs and unrelated edits; the shared baseline |
+| JS | `edge` | BOM, CRLF, long line, a syntax error, invalid UTF-8, a symlinked file and directory |
+| Java | `multi-module` | A three-module Maven build; `rewrite:dryRun` (patch and `LaunchDarklyUsage` datatable), `-DfailOnDryRunResults=true` (exit 1), `rewrite:run`, `mvn compile` after the run, the run again, a clean dry run |
+| Java | `multi-module-fingerprints` | Datatable fingerprints are stable across runs and unrelated edits |
+| Java | `edge` | CRLF and a very long line with non-ASCII text, with a compile after the run |
+| Java | `unbuildable` | BOM, invalid UTF-8 and a syntax error in a project that does not compile; the no-fork goals process the parseable files and report the other |
+
+Not covered, with the reason:
+
+- **A TypeScript build of the JS projects** (`tsc -b` over the project
+  references): the sources import `@launchdarkly/node-server-sdk` and
+  `@openfeature/server-sdk`, which would need a registry install per run. The
+  corpus self-test (`task corpus:selftest`) covers fix-then-typecheck with the
+  real packages. ESLint and the codemod do not type check, so a type error does
+  not change what they do (the syntax-error file covers the parse-failure path).
+- **The golangci-lint plugin**: `task go:plugin-smoke` builds a custom
+  golangci-lint (network) and checks the plugin end to end; it is not repeated here.
+- **Symlinks in the Java projects**: not exercised.
+
+A scenario records what the tools do, including where that is a limit: in the JS
+`mixed` project a client imported from another file or package is not reported at
+all, because the detector proves the client from the same file; in the Java
+`multi-module` project a client from another module is rewritten.
+
+## Scenario format
+
+`scenario.json`:
+
+```json
+{
+  "description": "what the scenario shows",
+  "projectFrom": "other-scenario",
+  "git": true,
+  "steps": [ ... ]
+}
+```
+
+`projectFrom` reuses another scenario's `project/`. `git` (JS and Java runner)
+makes the copy a Git repository with one commit, which `npx codemod` needs.
+
+A step runs a command (`run`), or only edits files, or only writes a baseline.
+The fields of a step:
+
+| Field | Meaning |
+|-------|---------|
+| `name` | Names the expected files (`expected/<name>.txt`) and is what other steps refer to |
+| `run` | The command. The first element is a tool: Go runner `fldlint`, `fldlint-fix`, `fldlint-sarif` or `go` (`{fldlint-fix}` expands to the binary path); JS runner `eslint`, `codemod` (extra elements are appended to the workflow command) or `fingerprints` (every finding with its fingerprint; `--baseline {baseline}` adds `new` or `unchanged`); Java runner `mvn` (the Maven wrapper with `-B` and `-Dfldlint.version`) |
+| `exit` | The required exit code (default 0). `anyExit` lists several accepted codes. Never rewritten by the update task |
+| `edit` | `[{file, prepend}]`, applied to the project before `run` |
+| `stdinFrom`, `stdinStream` | Feed an earlier step's stdout (or `stderr`, or `both`) to the command |
+| `tree` | Compare the whole project afterwards. `unchanged` means equal to `project/`; a name means `project/` plus the files in `expected/<name>.tree/`; `scenario:name` uses another scenario's tree. Every file not listed must equal the original, so files with no LaunchDarkly usage are checked byte for byte. Symlinks are compared by target and never followed |
+| `contains` | Substrings the output must contain |
+| `noRecord` | Do not record the output (Maven console output, `go fix` output that varies by Go version) |
+| `sortLines` | Sort output lines before recording (parallel tools) |
+| `scrub` | JS and Java runner: `[[regex, replacement]]` applied to the output (ids, durations) |
+| `sameOutputAs`, `sameFingerprintsAs` | Require the output, or the set of fingerprints, to equal an earlier step's |
+| `writeBaseline` | Build the shared baseline file from an earlier step's fingerprints, record it, and make it available as `{baseline}` |
+| `patch` (Java) | Record this file (`target/rewrite/rewrite.patch`) as `expected/<name>.patch`, minus its `index` lines |
+| `capture` (Java) | Record the file matching this path (one `*` segment allowed) as `expected/<name>.csv` |
+
+Recorded output is the command line, the exit code and the streams, with the temp
+directory replaced by `<tmp>`.
+
+## Adding a scenario
+
+1. Create `e2e/<lang>/<name>/project/`. Start from files in `spec/fixtures`. Make
+   it compile (Go: a `go.mod` whose `replace` lines point at `../stubs/...`, as in
+   `e2e/go/mixed/project/go.mod`; Java: a POM that configures the rewrite plugin
+   like `e2e/java/edge/project/pom.xml`) unless the point is that it does not.
+   The `.gitattributes` rule `e2e/** -text` keeps BOM, CRLF and invalid UTF-8
+   bytes exact.
+2. Write `scenario.json` with the steps and the exit codes you expect.
+3. Run `task e2e:update` and read every new file under `expected/`. Expected
+   output is whatever the tools did, so check that it is what they should do
+   before committing it.
+4. Run the scenario without `--update` (`task e2e:go`, `task e2e:js -- --only <name>`)
+   to see it pass, and run it again to catch output that varies between runs
+   (add `sortLines`, `scrub` or `noRecord`).
+
+When a tool's behaviour changes on purpose, run `task e2e:update` and review the
+diff of `e2e/`: it is the record of what changed.

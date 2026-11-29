@@ -1,0 +1,64 @@
+diff --git a/src/main/java/e2e/edge/Crlf.java b/src/main/java/e2e/edge/Crlf.java
+--- a/src/main/java/e2e/edge/Crlf.java
++++ b/src/main/java/e2e/edge/Crlf.java
+@@ -1,14 +1,14 @@ org.openrewrite.config.CompositeRecipe
+ package e2e.edge;
+ 
+-import com.launchdarkly.sdk.LDContext;
+ import com.launchdarkly.sdk.server.LDClient;
+-import dev.openfeature.sdk.Client;
++import dev.openfeature.sdk.Client;
++import dev.openfeature.sdk.ImmutableContext;
+ import dev.openfeature.sdk.OpenFeatureAPI;
+ 
+ public class Crlf {
+     private final Client client = OpenFeatureAPI.getInstance().getClient("crlf");
+ 
+     public boolean enabled(LDClient ldClient, String userKey) {
+-        return ldClient.boolVariation("crlf-flag", LDContext.create(userKey), false);
++        return client.getBooleanValue("crlf-flag", false, new ImmutableContext(userKey)).booleanValue();
+     }
+ }
+
+diff --git a/src/main/java/e2e/edge/Longline.java b/src/main/java/e2e/edge/Longline.java
+--- a/src/main/java/e2e/edge/Longline.java
++++ b/src/main/java/e2e/edge/Longline.java
+@@ -1,14 +1,14 @@ org.openrewrite.config.CompositeRecipe
+ package e2e.edge;
+ 
+-import com.launchdarkly.sdk.LDContext;
+ import com.launchdarkly.sdk.server.LDClient;
+ import dev.openfeature.sdk.Client;
++import dev.openfeature.sdk.ImmutableContext;
+ import dev.openfeature.sdk.OpenFeatureAPI;
+ 
+ public class Longline {
+     private final Client client = OpenFeatureAPI.getInstance().getClient("longline");
+ 
+     public boolean enabled(LDClient ldClient, String userKey) {
+-        /* café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 */ return ldClient.boolVariation("longline-flag", LDContext.create(userKey), false);
++        /* café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 café 😀 */ return client.getBooleanValue("longline-flag", false, new ImmutableContext(userKey)).booleanValue();
+     }
+ }
+
+diff --git a/src/main/java/e2e/edge/Good.java b/src/main/java/e2e/edge/Good.java
+--- a/src/main/java/e2e/edge/Good.java
++++ b/src/main/java/e2e/edge/Good.java
+@@ -1,14 +1,14 @@ org.openrewrite.config.CompositeRecipe
+ package e2e.edge;
+ 
+-import com.launchdarkly.sdk.LDContext;
+ import com.launchdarkly.sdk.server.LDClient;
+ import dev.openfeature.sdk.Client;
++import dev.openfeature.sdk.ImmutableContext;
+ import dev.openfeature.sdk.OpenFeatureAPI;
+ 
+ public class Good {
+     private final Client client = OpenFeatureAPI.getInstance().getClient("good");
+ 
+     public boolean enabled(LDClient ldClient, String userKey) {
+-        return ldClient.boolVariation("good-flag", LDContext.create(userKey), false);
++        return client.getBooleanValue("good-flag", false, new ImmutableContext(userKey)).booleanValue();
+     }
+ }
+

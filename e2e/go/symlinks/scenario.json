@@ -1,0 +1,51 @@
+{
+  "description": "A symlinked file in a package (the same file seen at two paths) and a symlinked directory (ignored by ./...). The symlinks stay symlinks and the fix lands in the real file once.",
+  "steps": [
+    {
+      "name": "report",
+      "run": [
+        "fldlint",
+        "./..."
+      ],
+      "exit": 3
+    },
+    {
+      "name": "json",
+      "run": [
+        "fldlint",
+        "-json",
+        "./..."
+      ],
+      "exit": 0
+    },
+    {
+      "name": "fix",
+      "run": [
+        "fldlint",
+        "-fix",
+        "./..."
+      ],
+      "exit": 0,
+      "tree": "fixed"
+    },
+    {
+      "name": "build",
+      "run": [
+        "go",
+        "build",
+        "./..."
+      ],
+      "exit": 0
+    },
+    {
+      "name": "fix-again",
+      "run": [
+        "fldlint",
+        "-fix",
+        "./..."
+      ],
+      "exit": 0,
+      "tree": "fixed"
+    }
+  ]
+}

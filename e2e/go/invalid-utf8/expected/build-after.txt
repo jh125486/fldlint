@@ -1,0 +1,5 @@
+$ go build ./...
+exit: 1
+--- stderr
+# example.com/invalid-utf8/bad
+bad/bad.go:19:23: invalid UTF-8 encoding

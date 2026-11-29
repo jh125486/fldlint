@@ -1,0 +1,5 @@
+$ fldlint ./...
+exit: 3
+--- stderr
+<tmp>/project/app/handlers.go:21:11: Flag key is not a static string [skip: dynamic-key]
+<tmp>/project/feature/feature.go:14:11: Flag key is not a static string [skip: dynamic-key]

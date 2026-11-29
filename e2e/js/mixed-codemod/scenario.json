@@ -1,0 +1,46 @@
+{
+  "description": "The codemod through npx codemod on the mixed workspace: the same rewrite as eslint --fix, then a second run that changes nothing.",
+  "projectFrom": "mixed",
+  "git": true,
+  "steps": [
+    {
+      "name": "codemod",
+      "run": [
+        "codemod"
+      ],
+      "exit": 0,
+      "sortLines": true,
+      "tree": "mixed:fixed",
+      "scrub": [
+        [
+          "Workflow started [0-9a-f-]+",
+          "Workflow started <id>"
+        ],
+        [
+          "Workflow completed in [0-9.]+s",
+          "Workflow completed in <t>s"
+        ]
+      ]
+    },
+    {
+      "name": "codemod-again",
+      "run": [
+        "codemod",
+        "--allow-dirty"
+      ],
+      "exit": 0,
+      "sortLines": true,
+      "tree": "mixed:fixed",
+      "scrub": [
+        [
+          "Workflow started [0-9a-f-]+",
+          "Workflow started <id>"
+        ],
+        [
+          "Workflow completed in [0-9.]+s",
+          "Workflow completed in <t>s"
+        ]
+      ]
+    }
+  ]
+}

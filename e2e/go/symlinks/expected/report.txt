@@ -1,0 +1,5 @@
+$ fldlint ./...
+exit: 3
+--- stderr
+<tmp>/project/linkfile/real.go:15:11: Migrate boolean flag "real-flag" to OpenFeature
+<tmp>/project/real/real.go:15:11: Migrate boolean flag "real-flag" to OpenFeature

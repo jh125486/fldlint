@@ -1,0 +1,64 @@
+diff --git a/src/main/java/e2e/edge/Latin1.java b/src/main/java/e2e/edge/Latin1.java
+--- a/src/main/java/e2e/edge/Latin1.java
++++ b/src/main/java/e2e/edge/Latin1.java
+@@ -1,15 +1,15 @@ org.openrewrite.config.CompositeRecipe
+ package e2e.edge;
+ 
+-import com.launchdarkly.sdk.LDContext;
+ import com.launchdarkly.sdk.server.LDClient;
+ import dev.openfeature.sdk.Client;
++import dev.openfeature.sdk.ImmutableContext;
+ import dev.openfeature.sdk.OpenFeatureAPI;
+ 
+ public class Latin1 {
+     private final Client client = OpenFeatureAPI.getInstance().getClient("latin1");
+ 
+     public boolean enabled(LDClient ldClient, String userKey) {
+-        return ldClient.boolVariation("latin1-flag", LDContext.create(userKey), false);
++        return client.getBooleanValue("latin1-flag", false, new ImmutableContext(userKey)).booleanValue();
+     }
+     // latin1 comment: caf�
+ }
+
+diff --git a/src/main/java/e2e/edge/Good.java b/src/main/java/e2e/edge/Good.java
+--- a/src/main/java/e2e/edge/Good.java
++++ b/src/main/java/e2e/edge/Good.java
+@@ -1,14 +1,14 @@ org.openrewrite.config.CompositeRecipe
+ package e2e.edge;
+ 
+-import com.launchdarkly.sdk.LDContext;
+ import com.launchdarkly.sdk.server.LDClient;
+ import dev.openfeature.sdk.Client;
++import dev.openfeature.sdk.ImmutableContext;
+ import dev.openfeature.sdk.OpenFeatureAPI;
+ 
+ public class Good {
+     private final Client client = OpenFeatureAPI.getInstance().getClient("good");
+ 
+     public boolean enabled(LDClient ldClient, String userKey) {
+-        return ldClient.boolVariation("good-flag", LDContext.create(userKey), false);
++        return client.getBooleanValue("good-flag", false, new ImmutableContext(userKey)).booleanValue();
+     }
+ }
+
+diff --git a/src/main/java/e2e/edge/Bom.java b/src/main/java/e2e/edge/Bom.java
+--- a/src/main/java/e2e/edge/Bom.java
++++ b/src/main/java/e2e/edge/Bom.java
+@@ -1,14 +1,14 @@ org.openrewrite.config.CompositeRecipe
+ ﻿package e2e.edge;
+ 
+-import com.launchdarkly.sdk.LDContext;
+ import com.launchdarkly.sdk.server.LDClient;
+ import dev.openfeature.sdk.Client;
++import dev.openfeature.sdk.ImmutableContext;
+ import dev.openfeature.sdk.OpenFeatureAPI;
+ 
+ public class Bom {
+     private final Client client = OpenFeatureAPI.getInstance().getClient("bom");
+ 
+     public boolean enabled(LDClient ldClient, String userKey) {
+-        return ldClient.boolVariation("bom-flag", LDContext.create(userKey), false);
++        return client.getBooleanValue("bom-flag", false, new ImmutableContext(userKey)).booleanValue();
+     }
+ }
+

@@ -44,6 +44,9 @@ Locally, `task check` runs `check:shared`, `check:go`, `check:js`, `java:lint` a
 | `task go:lint` | `golangci-lint` v2.15.0, pinned via `go run` |
 | `task java:test` | `cd java && ./mvnw -B verify`: compiles, runs the unit tests and the conformance harness (every case in `spec/generated/spec.json` is discovered and every case with an `expect.java` runs; the rest are not applicable) |
 | `task java:lint` | Checks Java formatting (Spotless, google-java-format) and compiles main and test code with `-Xlint:all -Werror` plus Error Prone (Maven profile `lint`, builds into `java/target-lint`). Fix formatting with `cd java && ./mvnw spotless:apply`; `RulesGen.java` is generated and excluded (ADR 012) |
+| `task e2e:go` | Go end-to-end scenarios (`e2e/go`, offline); also run by `task go:test`, so `task check` covers them |
+| `task e2e:js`, `task e2e:java`, `task e2e` | JS and Java end-to-end scenarios (network; Java needs JDK 21), run by the `e2e` CI job; see [docs/e2e.md](docs/e2e.md) |
+| `task e2e:update` | Rewrites the expected files under `e2e/` from the observed tool output; review the diff |
 | `task workflows:lint` | actionlint v1.7.12 (`go run`) and zizmor 1.33.1 (`uvx`, needs [uv](https://docs.astral.sh/uv/)) on `.github/workflows`; run by the `workflows` CI job, not part of `task check` |
 | `task lint` | `js:lint`, `go:lint` and `java:lint` |
 | `task test` | `js:test`, `go:test` and `java:test` |
@@ -54,6 +57,7 @@ CI (`.github/workflows/ci.yml`) classifies the changed paths (`.github/scripts/c
 
 - `check` (matrix of Node 22, 24 and 26; which checks are required is set by the repository ruleset, not by this file). The Node 22 leg (the 22.13.0 engines floor) runs `task check:shared` when `shared` is set, `task check:go` when `go` is set and `task check:js` when `js` is set. The Node 24 and 26 legs run `task check:node` when `js` is set. The job sets `FLDLINT_SKIP_JAVA=1` and has no JDK.
 - `java` (not required): `task java:lint java:test java:smoke`, gated by the `java` flag.
+- `e2e` (not required): `task e2e:js e2e:java`, gated by the `js` or `java` flag.
 - `golangci-plugin` (not required): `task go:plugin-smoke`, gated by the `go` flag.
 - `eslint-9`: `task js:test-eslint9` (ESLint 9 coverage for the plugin's peer range), when `js` is set.
 - `workflows`: `task workflows:lint`, when `workflows` is set; whether it is required is an owner decision.

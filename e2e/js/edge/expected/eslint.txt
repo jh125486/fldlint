@@ -1,0 +1,28 @@
+$ eslint .
+exit: 1
+--- stdout
+
+<tmp>/project/real/linked.ts
+  8:16  warning  Migrate boolean flag "linked-flag" to OpenFeature  fldlint/bool-variation
+
+<tmp>/project/src/bom.ts
+  8:16  warning  Migrate boolean flag "bom-flag" to OpenFeature  fldlint/bool-variation
+
+<tmp>/project/src/crlf.ts
+  8:16  warning  Migrate boolean flag "crlf-flag" to OpenFeature  fldlint/bool-variation
+
+<tmp>/project/src/latin1.ts
+  8:16  warning  Migrate boolean flag "latin1-flag" to OpenFeature  fldlint/bool-variation
+
+<tmp>/project/src/linkfile.ts
+  8:16  warning  Migrate boolean flag "linked-flag" to OpenFeature  fldlint/bool-variation
+
+<tmp>/project/src/longline.ts
+  8:502  warning  Migrate boolean flag "longline-flag" to OpenFeature  fldlint/bool-variation
+
+<tmp>/project/src/syntax.ts
+  12:0  error  Parsing error: '}' expected
+
+✖ 7 problems (1 error, 6 warnings)
+  0 errors and 6 warnings potentially fixable with the `--fix` option.
+
