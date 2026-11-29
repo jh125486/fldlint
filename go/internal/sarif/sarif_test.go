@@ -614,8 +614,8 @@ func TestConvert_uri(t *testing.T) {
 		{name: "percent", file: "100%/a%20b.go", wantURI: "100%25/a%2520b.go", wantPath: "100%/a%20b.go"},
 		{name: "non-ASCII", file: "caf\u00e9/\U0001F600.go", wantURI: "caf%C3%A9/%F0%9F%98%80.go", wantPath: "caf\u00e9/\U0001F600.go"},
 		{name: "colon in first segment", file: "c:x/a.go", wantURI: "c%3Ax/a.go", wantPath: "c:x/a.go", posixOnly: true},
-		{name: "backslash separator", file: `dir\sub dir\a.go`, wantURI: "dir/sub%20dir/a.go", wantPath: "dir/sub dir/a.go", posixOnly: true},
-		{name: "mixed separators", file: `dir\sub#/a.go`, wantURI: "dir/sub%23/a.go", wantPath: "dir/sub#/a.go", posixOnly: true},
+		{name: "backslash separator", file: `dir\sub dir\a.go`, wantURI: "dir/sub%20dir/a.go", wantPath: "dir/sub dir/a.go"},
+		{name: "mixed separators", file: `dir\sub#/a.go`, wantURI: "dir/sub%23/a.go", wantPath: "dir/sub#/a.go"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -640,8 +640,12 @@ func TestConvert_uri(t *testing.T) {
 			if got := r.Locations[0].PhysicalLocation.ArtifactLocation.URI; got != tt.wantURI {
 				t.Errorf("uri = %q, want %q", got, tt.wantURI)
 			}
-			if _, err := url.Parse(tt.wantURI); err != nil {
-				t.Errorf("uri %q is not a valid URI reference: %v", tt.wantURI, err)
+			u, err := url.Parse(r.Locations[0].PhysicalLocation.ArtifactLocation.URI)
+			if err != nil {
+				t.Fatalf("uri is not a valid URI reference: %v", err)
+			}
+			if u.Scheme != "" || u.Path != tt.wantPath {
+				t.Errorf("parsed uri: scheme %q, path %q; want no scheme, path %q", u.Scheme, u.Path, tt.wantPath)
 			}
 			if got, want := r.PartialFingerprints["fldlint/fingerprint"], fp("bool-variation", tt.wantPath, strp("k"), 0); got != want {
 				t.Errorf("fingerprint = %s, want %s (computed from the unencoded path)", got, want)
