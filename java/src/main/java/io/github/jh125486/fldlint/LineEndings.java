@@ -1,7 +1,7 @@
 package io.github.jh125486.fldlint;
 
-import java.util.HashSet;
-import java.util.Set;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.java.JavaIsoVisitor;
@@ -30,27 +30,30 @@ final class LineEndings {
     return crlf > 0 && crlf >= lf ? "\r\n" : "\n";
   }
 
-  /** The ids of the imports the file starts with. */
-  static Set<UUID> importIds(J.CompilationUnit cu) {
-    Set<UUID> ids = new HashSet<UUID>();
+  /** Each import's prefix whitespace by id, as the file has it. */
+  static Map<UUID, String> importPrefixes(J.CompilationUnit cu) {
+    Map<UUID, String> prefixes = new HashMap<UUID, String>();
     for (J.Import i : cu.getImports()) {
-      ids.add(i.getId());
+      prefixes.put(i.getId(), i.getPrefix().getWhitespace());
     }
-    return ids;
+    return prefixes;
   }
 
-  /** Rewrites the line endings in the prefix of every import not among {@code existing}. */
+  /**
+   * Rewrites the line endings in the prefix of every import that is new or whose prefix the recipe
+   * changed. AddImport puts the new import's line break on the prefix of the import after it.
+   */
   static JavaIsoVisitor<ExecutionContext> normalizeNewImports(
-      final Set<UUID> existing, final String eol) {
+      final Map<UUID, String> original, final String eol) {
     return new JavaIsoVisitor<ExecutionContext>() {
       @Override
       public J.Import visitImport(J.Import imp, ExecutionContext ctx) {
         J.Import i = super.visitImport(imp, ctx);
-        if (existing.contains(i.getId())) {
-          return i;
-        }
         Space prefix = i.getPrefix();
         String ws = prefix.getWhitespace();
+        if (ws.equals(original.get(i.getId()))) {
+          return i;
+        }
         String fixed = ws.replace("\r\n", "\n").replace("\n", eol);
         return fixed.equals(ws) ? i : i.withPrefix(prefix.withWhitespace(fixed));
       }
