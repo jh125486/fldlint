@@ -1,0 +1,163 @@
+name: Dependabot auto-merge
+
+# Requests squash auto-merge on Dependabot patch and minor PRs. This workflow
+# only asks; the ruleset decides (squash only, required checks, resolved
+# threads, up-to-date branch). `gh pr merge --auto` merges immediately when the
+# PR is already mergeable (for example a re-run or a reopened PR whose required
+# checks have passed), even if non-required checks are failing. See
+# CONTRIBUTING.md, "Dependabot auto-merge".
+#
+# Dependabot-triggered runs get a read-only GITHUB_TOKEN by default, and the
+# `permissions` key raises it: GitHub's "Troubleshooting Dependabot on GitHub
+# Actions" says "You can use the `permissions` key in your workflow to increase
+# the access for the token", and "Automating Dependabot with GitHub Actions"
+# uses `pull_request` with `contents: write` and `pull-requests: write` for
+# `gh pr merge --auto`. So `pull_request` (not `pull_request_target`) is enough.
+#
+# Post-merge push workflows may not run for these merges (events caused by
+# GITHUB_TOKEN do not start workflows); this is unverified for asynchronous
+# auto-merge armed by github-actions. After the first auto-merged bump, check
+# whether ci.yml and codeql.yml ran on main and update CONTRIBUTING.md.
+#
+# Any event on a Dependabot PR whose sender is not Dependabot (a person or agent
+# pushing a commit, editing the PR) disarms auto-merge via the `disarm` job, so
+# a human edit to a Dependabot branch needs a normal manual merge. Runs of this
+# workflow are serialized per PR and the newer event cancels the older one, so
+# the latest event decides.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions: {}
+
+concurrency:
+  group: dependabot-auto-merge-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  auto-merge:
+    # Both the PR author and the actor of this event must be Dependabot (the
+    # event sender is matched by its numeric id, 49699333, as zizmor requires), so a
+    # person pushing onto a Dependabot branch does not run this job.
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]'
+      && github.event.sender.id == 49699333
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      # fetch-metadata only inspects the first commit; the commit check below
+      # covers the rest.
+      - name: Fetch Dependabot metadata
+        id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # Every updated dependency must be patch or minor, and the PR's headline
+      # update-type must not be major (redundant with the per-dependency check
+      # on purpose: either alone is enough to block). An empty or unknown type
+      # means no auto-merge.
+      - name: Decide eligibility
+        id: gate
+        env:
+          UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
+          ECOSYSTEM: ${{ steps.metadata.outputs.package-ecosystem }}
+          DEPS_JSON: ${{ steps.metadata.outputs.updated-dependencies-json }}
+        run: |
+          set -euo pipefail
+          eligible=false
+          if [ "$UPDATE_TYPE" != "version-update:semver-major" ] \
+            && [ -n "$DEPS_JSON" ] \
+            && [ "$(jq 'length' <<<"$DEPS_JSON")" -gt 0 ] \
+            && jq -e 'all(.[]; .updateType == "version-update:semver-patch" or .updateType == "version-update:semver-minor")' <<<"$DEPS_JSON" >/dev/null; then
+            eligible=true
+          fi
+          echo "eligible=$eligible" >> "$GITHUB_OUTPUT"
+          echo "pins=$([ "$ECOSYSTEM" = github_actions ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      # Trusted scripts from the base commit, never from the PR head.
+      - name: Check out verification scripts
+        if: steps.gate.outputs.eligible == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Verify every commit is a verified Dependabot commit
+        if: steps.gate.outputs.eligible == 'true'
+        env:
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${REPO}/pulls/${PR_NUMBER}/commits" --paginate --slurp \
+            | node .github/scripts/verify-pr-commits.mjs
+
+      - name: Verify action pins match upstream tags
+        if: steps.gate.outputs.eligible == 'true' && steps.gate.outputs.pins == 'true'
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh pr diff "$PR_URL" | node .github/scripts/verify-action-pins.mjs
+
+      - name: Enable squash auto-merge
+        if: steps.gate.outputs.eligible == 'true'
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        # Pin the merge to the commit that was verified: a later push is not armed.
+        run: gh pr merge --auto --squash --match-head-commit "$HEAD_SHA" "$PR_URL"
+
+      # A later push can make an already-armed PR ineligible; never leave
+      # auto-merge enabled on a failed or ineligible run.
+      # The disable call may error when auto-merge was never enabled; what
+      # matters is that the post-check shows it is not armed.
+      - name: Disable auto-merge when ineligible or failed
+        if: failure() || steps.gate.outputs.eligible != 'true'
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh pr merge --disable-auto "$PR_URL" || echo "disable-auto returned an error; checking state"
+          # gh prints an empty line (not "null") for a JSON null, so test the
+          # boolean and fail closed on anything but exactly "true".
+          off=$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest == null')
+          if [ "$off" != "true" ]; then
+            echo "::error::auto-merge is not confirmed off (got: '$off')"
+            exit 1
+          fi
+
+  # A person or agent touching a Dependabot PR skips the job above, so this job
+  # disarms any auto-merge armed by an earlier Dependabot run. No checkout and
+  # no third-party actions.
+  disarm:
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]'
+      && github.event.sender.id != 49699333
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Disable auto-merge and verify
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh pr merge --disable-auto "$PR_URL" || echo "disable-auto returned an error; checking state"
+          # gh prints an empty line (not "null") for a JSON null, so test the
+          # boolean and fail closed on anything but exactly "true".
+          off=$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest == null')
+          if [ "$off" != "true" ]; then
+            echo "::error::auto-merge is not confirmed off (got: '$off')"
+            exit 1
+          fi

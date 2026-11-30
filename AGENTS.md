@@ -8,8 +8,9 @@ This file adds agent-specific rules and does not repeat those.
 ## Who merges
 
 The owner (`jh125486`) merges. An agent merges only when the owner explicitly
-authorizes it. Squash merge is the only allowed method. Never enable
-auto-merge or squash auto-merge.
+authorizes it. Squash merge is the only allowed method. Agents never
+enable auto-merge or squash auto-merge by hand (only the Dependabot workflow
+does, see CONTRIBUTING.md).
 
 ## Repo map
 
@@ -78,7 +79,8 @@ Docs-only changes need no task run.
 4. Repeat until a round comes back clean.
 5. Merge (when authorized, see above) only when every configured review bot
    has reviewed the current head, required checks pass, merge state is CLEAN
-   and no threads are unresolved.
+   and no threads are unresolved. Exception: Dependabot PRs get no review-bot
+   pass; for them the required checks are the gate, per the owner's policy.
 
 ## Issues
 

@@ -359,10 +359,11 @@ tasks:
       - node --test scripts/bench/*.test.mjs
 
   workflows:test:
-    desc: Table test for the CI change classifier, plus release-pipeline guards (heredoc syntax, config shape, prepare script, Release Please versions)
+    desc: Table test for the CI change classifier, plus release-pipeline guards (heredoc syntax, config shape, prepare script, Release Please versions) and the Dependabot verifiers
     cmds:
       - bash .github/scripts/classify-changes.test.sh
       - node --test .github/scripts/release-config.test.mjs
+      - node --test .github/scripts/verify-action-pins.test.mjs .github/scripts/verify-pr-commits.test.mjs
 
   workflows:lint:
     desc: Test the change classifier, then lint .github/workflows with actionlint (go run) and zizmor (uvx, needs uv)

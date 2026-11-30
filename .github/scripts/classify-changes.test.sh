@@ -26,6 +26,7 @@ check "go spec gen feeds java"  'go/internal/spec/gen/main.go\n'                
 check "spec change is all"      'spec/rules/x.yaml\n'                               "true true true true false"
 check "Taskfile is all"         'Taskfile.yml\n'                                    "true true true true true"
 check "workflow is all"         '.github/workflows/ci.yml\n'                        "true true true true true"
+check "dependabot auto-merge"    '.github/workflows/dependabot-auto-merge.yml\n'    "true true true true true"
 check "action is all"           '.github/actions/foo/action.yml\n'                  "true true true true true"
 check "script is all"           '.github/scripts/classify-changes.sh\n'             "true true true true true"
 check "mise is all"             '.mise.toml\n'                                      "true true true true false"

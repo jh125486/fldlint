@@ -74,6 +74,42 @@ a maintainer sets it (Settings > Secrets and variables > Actions > Variables).
 If you change `spec/rules.yaml`, run
 `task spec:gen` and commit the generated files.
 
+## Dependabot auto-merge
+
+`.github/workflows/dependabot-auto-merge.yml` runs on Dependabot pull requests
+only (author and event actor must both be `dependabot[bot]`) and requests squash
+auto-merge when every updated dependency is a patch or minor bump. It does
+nothing for major bumps, for updates whose type cannot be determined, or for any
+non-Dependabot PR; those go to the owner.
+
+Before requesting auto-merge it checks that every commit on the PR is authored
+by Dependabot and has a verified signature (`.github/scripts/verify-pr-commits.mjs`;
+`dependabot/fetch-metadata` only looks at the first commit). For GitHub Actions
+bumps it also checks (`.github/scripts/verify-action-pins.mjs`) that each changed
+`uses: owner/repo@<sha> # vX.Y.Z` line pins the full commit SHA that the
+upstream tag points at. If a later run finds the PR ineligible or a check fails,
+the workflow disables auto-merge again. Any event on a Dependabot PR sent by
+someone other than Dependabot (a person or agent pushing a commit, or editing
+the PR) disarms auto-merge through a second job, so a human edit to a Dependabot
+branch needs a normal manual merge.
+
+The workflow only requests the merge; it does not wait for anything itself. The
+repository ruleset is the gate: squash only, required checks, resolved review
+threads and an up-to-date branch. `gh pr merge --auto` merges immediately when
+the PR is already mergeable, so a re-run or a reopened PR can merge right away,
+even if checks that are not required are failing. Dependabot PRs get no review
+bot pass, so required checks are the only automated gate.
+
+Merges made through this workflow are armed with `GITHUB_TOKEN`, and events
+caused by `GITHUB_TOKEN` do not start workflows, so post-merge push workflows
+may not run for an auto-merged bump. This is unverified for asynchronous
+auto-merge: we have not yet observed what happens for an auto-merge armed by
+github-actions. That is acceptable, because the ruleset requires the branch to
+be up to date, so the merged tree is the tree the PR checks tested. CodeQL also
+runs on a weekly schedule, and the next push to `main` runs everything. After
+the first auto-merged bump, check whether `ci.yml` and `codeql.yml` ran on
+`main` and update this note.
+
 ## Dependencies
 
 Only approved dependencies may be used. `docs/m0-contract.md` (M0.8) carries
