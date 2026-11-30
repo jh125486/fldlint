@@ -4,6 +4,8 @@ import io.github.jh125486.fldlint.planner.PlanResult;
 import io.github.jh125486.fldlint.planner.Planner;
 import io.github.jh125486.fldlint.spec.Binding;
 import io.github.jh125486.fldlint.spec.Rule;
+import java.util.Map;
+import java.util.UUID;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Recipe;
 import org.openrewrite.TreeVisitor;
@@ -81,6 +83,16 @@ public abstract class VariationToOpenFeature extends Recipe {
             .javaParser(OpenFeatureStubs.parser())
             .build();
     return new JavaIsoVisitor<ExecutionContext>() {
+      @Override
+      public J.CompilationUnit visitCompilationUnit(J.CompilationUnit cu, ExecutionContext ctx) {
+        String eol = LineEndings.styleOf(cu.printAll());
+        Map<UUID, String> existing = LineEndings.importPrefixes(cu);
+        J.CompilationUnit result = super.visitCompilationUnit(cu, ctx);
+        // Queued after the visit queued its import changes, so it runs on the new imports.
+        doAfterVisit(LineEndings.normalizeNewImports(existing, eol));
+        return result;
+      }
+
       @Override
       public J.MethodInvocation visitMethodInvocation(
           J.MethodInvocation method, ExecutionContext ctx) {
