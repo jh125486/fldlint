@@ -105,7 +105,7 @@ Markdown on GitHub.
    git commit -S -s -F "$metadata/title"
    git push -u origin HEAD
    gh pr create --base main --title "$(cat "$metadata/title")" \
-  --body-file "$metadata/body.md" --label "$(cat "$metadata/labels")"
+     --body-file "$metadata/body.md" --label "$(cat "$metadata/labels")"
    ```
 
    Wait for `check (22)`, `check (24)`, `check (26)`, `dco` and the usual PR
@@ -126,6 +126,14 @@ Markdown on GitHub.
    run cannot be retried, the maintainer can recover from that tag with
    `gh workflow run release-please.yml --ref eslint-plugin-fldlint-vX.Y.Z`.
    The retry keeps the original package versions and verifies existing tarballs.
+   Provenance caveat: never publish with `--provenance=false` or by hand to get
+   past a failure. A version published that way has no SLSA attestation tying
+   the tarball to this repository, workflow and commit. Re-running cannot fix
+   it: `requireProvenance` in the publish job rejects any existing registry
+   version whose attestation is missing or does not match, and a published
+   version cannot be replaced. The only way forward is a new version. Never
+   skip provenance for a release that consumers verify with
+   `npm audit signatures` or the provenance badge.
 6. For npm, check the provenance badge and
    `npm view PACKAGE@VERSION dist.attestations` for each published package.
    For Go, warm the proxy with

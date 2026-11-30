@@ -276,9 +276,10 @@ tasks:
       - node scripts/corpus/run.mjs snapshot tmp/corpus/result.json
 
   workflows:test:
-    desc: Tests for the CI change classifier and the Dependabot verifiers (.github/scripts)
+    desc: Table test for the CI change classifier, plus release-pipeline guards (heredoc syntax, config shape, prepare script, Release Please versions) and the Dependabot verifiers
     cmds:
       - bash .github/scripts/classify-changes.test.sh
+      - node --test .github/scripts/release-config.test.mjs
       - node --test .github/scripts/verify-action-pins.test.mjs .github/scripts/verify-pr-commits.test.mjs
 
   workflows:lint:
