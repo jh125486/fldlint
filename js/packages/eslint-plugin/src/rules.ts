@@ -30,14 +30,14 @@ function findings(sourceCode: SourceCode): Finding[] {
   return found;
 }
 
-// Per file: the invalid-UTF-8 verdict, and whether some rule already reported it.
+// Per file: the invalid-UTF-8 verdict, shared by every fldlint rule.
 const invalidUtf8 = new WeakMap<object, boolean>();
-const invalidReported = new WeakSet<object>();
 
 /**
  * ESLint hands rules text it has already decoded, with invalid bytes as U+FFFD, so a
  * fix would write U+FFFD back (spec/contracts/invalid-utf8.md). Text without U+FFFD was
- * valid; otherwise the bytes on disk decide, and an unreadable file counts as invalid.
+ * valid; otherwise the bytes at the file's name decide (also for --stdin with
+ * --stdin-filename when that path exists), and a file that cannot be read counts as invalid.
  */
 function isInvalidUtf8(sourceCode: SourceCode, filename: string): boolean {
   let invalid = invalidUtf8.get(sourceCode);
@@ -47,7 +47,7 @@ function isInvalidUtf8(sourceCode: SourceCode, filename: string): boolean {
       try {
         invalid = !isValidUtf8(readFileSync(filename));
       } catch {
-        // stdin or a virtual file: cannot be verified, so never modify it.
+        // No file at that name (virtual or stdin without a real path): not verifiable, so never modify it.
       }
     }
     invalidUtf8.set(sourceCode, invalid);
@@ -83,11 +83,9 @@ function makeRule(spec: SpecRule): Rule.RuleModule {
         "Program:exit"() {
           const { sourceCode } = context;
           if (isInvalidUtf8(sourceCode, context.physicalFilename)) {
-            // One file-level message per file, from whichever fldlint rule runs first; no fix.
-            if (!invalidReported.has(sourceCode)) {
-              invalidReported.add(sourceCode);
-              context.report({ loc: { line: 1, column: 0 }, messageId: "invalid-utf8" });
-            }
+            // Every enabled fldlint rule reports it once, with no fix, so turning one rule
+            // off or down cannot hide the file; the severity is each rule's own.
+            context.report({ loc: { line: 1, column: 0 }, messageId: "invalid-utf8" });
             return;
           }
           for (const { site, result } of findings(sourceCode)) {

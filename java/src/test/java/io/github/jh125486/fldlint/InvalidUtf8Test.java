@@ -2,12 +2,23 @@ package io.github.jh125486.fldlint;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.openrewrite.java.Assertions.java;
 
+import java.io.IOException;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.openrewrite.ExecutionContext;
+import org.openrewrite.InMemoryExecutionContext;
+import org.openrewrite.SourceFile;
+import org.openrewrite.internal.StringUtils;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
@@ -93,7 +104,106 @@ class InvalidUtf8Test implements RewriteTest {
         java(String.format(CALL, "caf" + InvalidUtf8.REPLACEMENT)));
     assertEquals(1, diagnostics.size());
     assertEquals("invalid-utf8", diagnostics.get(0).kind);
-    assertEquals(InvalidUtf8.MESSAGE, diagnostics.get(0).message);
+    // An in-memory source has no bytes to check.
+    assertEquals(InvalidUtf8.UNVERIFIED, diagnostics.get(0).message);
+  }
+
+  private static final ExecutionContext CTX = new InMemoryExecutionContext();
+  private static final Charset CP1252 = Charset.forName("windows-1252");
+
+  private static byte[] latin1Source() {
+    return String.format(CALL, "café").getBytes(StandardCharsets.ISO_8859_1);
+  }
+
+  private static SourceFile parse(String text, Path path, Charset charset) {
+    SourceFile cu = FixtureParsers.forCase("").build().parse(text).findFirst().get();
+    return cu.withSourcePath(path).withCharset(charset);
+  }
+
+  @Test
+  void aGuessedNonUtf8CharsetIsCheckedAgainstTheBytesOnDisk(@TempDir Path dir) throws IOException {
+    Path invalid = dir.resolve("Invalid.java");
+    Files.write(invalid, latin1Source());
+    Path valid = dir.resolve("Valid.java");
+    Files.write(valid, String.format(CALL, "café").getBytes(StandardCharsets.UTF_8));
+    Path other = dir.resolve("Other.java");
+    Files.write(other, "class Other {}\n".getBytes(StandardCharsets.UTF_8));
+    String text = new String(latin1Source(), CP1252);
+    String validText = new String(Files.readAllBytes(valid), CP1252);
+
+    assertEquals(InvalidUtf8.MESSAGE, InvalidUtf8.skipReason(parse(text, invalid, CP1252), CTX));
+    assertNull(InvalidUtf8.skipReason(parse(validText, valid, CP1252), CTX));
+    // A file that does not hold the text the recipe sees is never trusted.
+    assertEquals(InvalidUtf8.UNVERIFIED, InvalidUtf8.skipReason(parse(text, other, CP1252), CTX));
+    assertEquals(
+        InvalidUtf8.UNVERIFIED,
+        InvalidUtf8.skipReason(parse(text, dir.resolve("Missing.java"), CP1252), CTX));
+  }
+
+  @Test
+  void aReplacementCharacterIsCheckedAgainstTheBytesOnDisk(@TempDir Path dir) throws IOException {
+    String text = String.format(CALL, "caf" + InvalidUtf8.REPLACEMENT);
+    Path valid = dir.resolve("Valid.java");
+    Files.write(valid, text.getBytes(StandardCharsets.UTF_8));
+    Path invalid = dir.resolve("Invalid.java");
+    Files.write(invalid, String.format(CALL, "café").getBytes(StandardCharsets.ISO_8859_1));
+
+    assertNull(InvalidUtf8.skipReason(parse(text, valid, StandardCharsets.UTF_8), CTX));
+    assertEquals(
+        InvalidUtf8.MESSAGE,
+        InvalidUtf8.skipReason(parse(text, invalid, StandardCharsets.UTF_8), CTX));
+  }
+
+  /** Runs {@code body} with the multi-module root set to {@code dir}, where the source is found. */
+  private static void withRoot(Path dir, byte[] onDisk, Runnable body) throws IOException {
+    Path file = dir.resolve("flags").resolve("Checkout.java");
+    Files.createDirectories(file.getParent());
+    Files.write(file, onDisk);
+    String old = System.getProperty("maven.multiModuleProjectDirectory");
+    System.setProperty("maven.multiModuleProjectDirectory", dir.toString());
+    try {
+      body.run();
+    } finally {
+      if (old == null) {
+        System.clearProperty("maven.multiModuleProjectDirectory");
+      } else {
+        System.setProperty("maven.multiModuleProjectDirectory", old);
+      }
+    }
+  }
+
+  @Test
+  void aValidReplacementCharacterOnDiskIsRewritten(@TempDir Path dir) throws IOException {
+    String source = String.format(CALL, "caf" + InvalidUtf8.REPLACEMENT);
+    withRoot(
+        dir,
+        StringUtils.trimIndentPreserveCRLF(source).getBytes(StandardCharsets.UTF_8),
+        () ->
+            rewriteRun(
+                spec ->
+                    spec.parser(FixtureParsers.forCase(""))
+                        .recipe(new BoolVariationToOpenFeature()),
+                java(
+                    source,
+                    src ->
+                        src.after(actual -> {
+                          assertTrue(actual.contains("client.getBooleanValue"), actual);
+                          return actual;
+                        }))));
+  }
+
+  @Test
+  void anInvalidFileOnDiskIsSkipped(@TempDir Path dir) throws IOException {
+    String source = String.format(CALL, "caf" + InvalidUtf8.REPLACEMENT);
+    withRoot(
+        dir,
+        String.format(CALL, "caf\u00e9").getBytes(StandardCharsets.ISO_8859_1),
+        () ->
+            rewriteRun(
+                spec ->
+                    spec.parser(FixtureParsers.forCase(""))
+                        .recipe(new BoolVariationToOpenFeature()),
+                java(source)));
   }
 
   @Test

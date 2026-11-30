@@ -138,7 +138,10 @@ describe("files that are not valid UTF-8 (spec/contracts/invalid-utf8.md)", { ti
       const res = results[0]!;
       await ESLint.outputFixes(results);
       if (skipped) {
-        expect(res.messages.map((m) => [m.ruleId?.startsWith("fldlint/"), m.messageId, m.line, m.column])).toEqual([[true, "invalid-utf8", 1, 1]]);
+        // One message per enabled fldlint rule, none from a call site.
+        expect(res.messages.length).toBeGreaterThan(1);
+        expect(new Set(res.messages.map((m) => m.ruleId)).size).toBe(res.messages.length);
+        expect(res.messages.every((m) => m.ruleId?.startsWith("fldlint/") && m.messageId === "invalid-utf8" && m.line === 1 && m.column === 1)).toBe(true);
         expect(res.messages[0]?.message).toContain("[file: invalid-utf8]");
         expect(res.output).toBeUndefined();
         expect(readFileSync(join(dir, "input.ts")).equals(bytes)).toBe(true);
@@ -149,16 +152,23 @@ describe("files that are not valid UTF-8 (spec/contracts/invalid-utf8.md)", { ti
     });
   }
 
-  it("reports once per file and follows the configured severity", async () => {
+  it("reports once per rule at each rule's severity, so one rule off or inline-disabled cannot hide it", async () => {
     writeFileSync(join(dir, "input.ts"), latin1);
     writeConfig(`{ "fldlint/bool-variation": "error", "fldlint/all-flags-state": "error" }`);
     const eslint = new ESLint({ cwd: dir, overrideConfigFile: join(dir, "eslint.config.mjs") });
     const [res] = await eslint.lintFiles(["input.ts"]);
-    expect(res).toMatchObject({ errorCount: 1, warningCount: 0 });
+    expect(res!.errorCount).toBe(2);
+    expect(res!.warningCount).toBeGreaterThan(0);
+
+    writeFileSync(join(dir, "input.ts"), Buffer.concat([Buffer.from("/* eslint-disable fldlint/bool-variation */\n"), latin1]));
+    writeConfig(`{ "fldlint/bool-variation": "error" }`);
+    const [off] = await new ESLint({ cwd: dir, overrideConfigFile: join(dir, "eslint.config.mjs") }).lintFiles(["input.ts"]);
+    expect(off?.messages.some((m) => m.messageId === "invalid-utf8" && m.ruleId !== "fldlint/bool-variation")).toBe(true);
   });
 
   it("treats text that cannot be checked against a file as invalid", () => {
     const messages = lint(SOURCE + "// �\n", "typescript-eslint");
-    expect(messages.map((m) => m.messageId)).toEqual(["invalid-utf8"]);
+    expect(messages.length).toBeGreaterThan(0);
+    expect(messages.every((m) => m.messageId === "invalid-utf8")).toBe(true);
   });
 });

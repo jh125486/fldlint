@@ -19,6 +19,10 @@
         [
           "Workflow completed in [0-9.]+s",
           "Workflow completed in <t>s"
+        ],
+        [
+          "Workflow still running[^\\n]*\\n",
+          ""
         ]
       ]
     },
@@ -39,6 +43,10 @@
         [
           "Workflow completed in [0-9.]+s",
           "Workflow completed in <t>s"
+        ],
+        [
+          "Workflow still running[^\\n]*\\n",
+          ""
         ]
       ]
     }

@@ -63,11 +63,10 @@ public class FindLaunchDarklyUsage extends Recipe {
       @Override
       public J.CompilationUnit visitCompilationUnit(J.CompilationUnit cu, ExecutionContext ctx) {
         found.clear();
-        if (InvalidUtf8.shouldSkip(cu)) {
+        String skipped = InvalidUtf8.skipReason(cu, ctx);
+        if (skipped != null) {
           diagnostics.insertRow(
-              ctx,
-              new FileDiagnostics.Row(
-                  cu.getSourcePath().toString(), "invalid-utf8", InvalidUtf8.MESSAGE));
+              ctx, new FileDiagnostics.Row(cu.getSourcePath().toString(), "invalid-utf8", skipped));
           return cu;
         }
         J.CompilationUnit result = super.visitCompilationUnit(cu, ctx);

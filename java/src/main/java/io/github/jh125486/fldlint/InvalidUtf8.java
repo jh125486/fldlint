@@ -3,33 +3,50 @@ package io.github.jh125486.fldlint;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import org.openrewrite.ExecutionContext;
 import org.openrewrite.SourceFile;
 
 /**
  * Files that are not valid UTF-8 are never modified (spec/contracts/invalid-utf8.md). OpenRewrite
- * decodes the file before a recipe sees it, and an invalid byte arrives as U+FFFD; printing that
- * tree back would write U+FFFD over the original byte. So a recipe skips such a file, reports it
- * once per run, and leaves it byte for byte unchanged.
+ * decodes the file before a recipe sees it: an invalid byte arrives as U+FFFD when the charset is
+ * UTF-8, or the whole file is decoded as Windows-1252 when no charset was given (a project without
+ * {@code project.build.sourceEncoding}). Printing that tree back would write different bytes over
+ * the original. So a recipe skips such a file, reports it, and leaves it byte for byte unchanged.
  */
 final class InvalidUtf8 {
   /** The file-level diagnostic text shared by every ecosystem. */
   static final String MESSAGE =
       "File is not valid UTF-8; not analyzed, left unchanged [file: invalid-utf8]";
 
+  /** Used when the file's bytes could not be found to check them. */
+  static final String UNVERIFIED =
+      "File could not be verified as valid UTF-8; not analyzed, left unchanged [file: invalid-utf8]";
+
   /** U+FFFD, what a decoder substitutes for an invalid byte. */
   static final String REPLACEMENT = String.valueOf((char) 0xFFFD);
 
-  private static final Set<String> REPORTED = Collections.synchronizedSet(new HashSet<String>());
+  private static final String BOM = String.valueOf((char) 0xFEFF);
+
+  // One warning per file per run, whichever recipe sees it first: keyed by the run's execution
+  // context (shared by that run's recipes), weakly so a finished run is forgotten. A recipe must
+  // not write to the context itself.
+  private static final Map<ExecutionContext, Set<String>> REPORTED =
+      Collections.synchronizedMap(new WeakHashMap<ExecutionContext, Set<String>>());
   private static final Logger LOG = Logger.getLogger(InvalidUtf8.class.getName());
 
   private InvalidUtf8() {}
@@ -48,37 +65,71 @@ final class InvalidUtf8 {
     }
   }
 
-  /**
-   * Whether the recipe must skip this file. Text without U+FFFD was valid. Otherwise the bytes on
-   * disk decide, found by resolving the source path against the working directory; a file that
-   * cannot be read (an in-memory source, another base directory) cannot be verified and counts as
-   * invalid, so it is never modified.
-   */
-  static boolean shouldSkip(SourceFile file) {
-    if (!file.printAll().contains(REPLACEMENT)) {
-      return false;
-    }
-    Path path = file.getSourcePath();
-    try {
-      Path onDisk = Paths.get("").toAbsolutePath().resolve(path);
-      if (Files.isRegularFile(onDisk) && isValid(Files.readAllBytes(onDisk))) {
-        return false;
-      }
-    } catch (IOException | RuntimeException e) {
-      // unreadable: not verifiable, so skipped
-    }
-    report(path.toString());
-    return true;
+  /** Whether the recipe must skip this file (see {@link #skipReason}). */
+  static boolean shouldSkip(SourceFile file, ExecutionContext ctx) {
+    return skipReason(file, ctx) != null;
   }
 
   /**
-   * Logs the diagnostic once per file, whichever recipe sees it first. The set is static because a
-   * recipe must not write to the execution context, and the recipes of one run share no other
-   * state.
+   * The diagnostic text when the file must be skipped, else null. A file is a candidate when its
+   * text contains U+FFFD or its charset is not UTF-8 (Windows-1252 was guessed). The bytes on disk
+   * then decide; they are found by resolving the source path against several base directories and
+   * accepting a file only if its bytes decode to the very text the recipe sees. A file whose bytes
+   * cannot be found cannot be verified and is skipped too, so it is never modified.
    */
-  private static void report(String path) {
-    if (REPORTED.add(path)) {
-      LOG.log(Level.WARNING, "{0}: {1}", new Object[] {path, MESSAGE});
+  static String skipReason(SourceFile file, ExecutionContext ctx) {
+    Charset charset = file.getCharset();
+    boolean guessed = charset != null && !StandardCharsets.UTF_8.equals(charset);
+    String text = file.printAll();
+    if (!guessed && !text.contains(REPLACEMENT)) {
+      return null;
+    }
+    Path path = file.getSourcePath();
+    byte[] bytes = locate(path, charset == null ? StandardCharsets.UTF_8 : charset, text);
+    String reason = bytes == null ? UNVERIFIED : isValid(bytes) ? null : MESSAGE;
+    if (reason != null) {
+      report(ctx, path.toString(), reason);
+    }
+    return reason;
+  }
+
+  /** The bytes of the file the text came from, or null when no candidate matches it. */
+  private static byte[] locate(Path path, Charset charset, String text) {
+    List<Path> bases = new ArrayList<Path>();
+    Path dir = Paths.get("").toAbsolutePath();
+    bases.add(dir);
+    String root = System.getProperty("maven.multiModuleProjectDirectory");
+    if (root != null) {
+      bases.add(Paths.get(root).toAbsolutePath());
+    }
+    for (Path up = dir.getParent(); up != null; up = up.getParent()) {
+      bases.add(up);
+    }
+    for (Path base : bases) {
+      try {
+        Path candidate = base.resolve(path);
+        if (Files.isRegularFile(candidate)) {
+          byte[] bytes = Files.readAllBytes(candidate);
+          if (strip(new String(bytes, charset)).equals(strip(text))) {
+            return bytes;
+          }
+        }
+      } catch (IOException | RuntimeException e) {
+        // try the next base
+      }
+    }
+    return null;
+  }
+
+  private static String strip(String s) {
+    return s.startsWith(BOM) ? s.substring(1) : s;
+  }
+
+  private static void report(ExecutionContext ctx, String path, String message) {
+    Set<String> seen =
+        REPORTED.computeIfAbsent(ctx, k -> Collections.synchronizedSet(new HashSet<String>()));
+    if (seen.add(path)) {
+      LOG.log(Level.WARNING, "{0}: {1}", new Object[] {path, message});
     }
   }
 }

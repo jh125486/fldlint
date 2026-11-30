@@ -84,7 +84,9 @@ public abstract class VariationToOpenFeature extends Recipe {
       @Override
       public J.CompilationUnit visitCompilationUnit(J.CompilationUnit cu, ExecutionContext ctx) {
         // A file that is not valid UTF-8 is never modified (spec/contracts/invalid-utf8.md).
-        return InvalidUtf8.shouldSkip(cu) ? cu : super.visitCompilationUnit(cu, ctx);
+        // Checked before visiting: maybeAddImport and maybeRemoveImport queue after-visits that
+        // would still rewrite the file if only the visit result were discarded.
+        return InvalidUtf8.shouldSkip(cu, ctx) ? cu : super.visitCompilationUnit(cu, ctx);
       }
 
       @Override
