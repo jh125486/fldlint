@@ -100,3 +100,25 @@ export function loadReport(path, read) {
 export function failedGuards(rep) {
   return (rep.guards ?? []).filter((g) => !g.ok);
 }
+
+/** The scaling guards `task bench:go` must see finish, by subtest name. */
+export const EXPECTED_GUARDS = [
+  "TestAnalyzerScaling/one_function",
+  "TestAnalyzerScaling/function_per_call",
+  "TestConvertScaling/files",
+  "TestConvertScaling/onefile",
+];
+
+/**
+ * Problems that make a guard run unusable: an expected guard that never
+ * reported (a panic, a timeout, a build failure, a package that did not run) or
+ * crash output in the text. A guard that ran and found super-linear cost is not
+ * a problem here: that stays informational.
+ */
+export function guardRunProblems(guards, text, expected = EXPECTED_GUARDS) {
+  const problems = [];
+  const seen = new Set(guards.map((g) => g.name));
+  for (const name of expected) if (!seen.has(name)) problems.push(`guard did not finish: ${name}`);
+  if (/^panic:|^fatal error:|\[build failed\]|test timed out/m.test(text)) problems.push("go test reported a panic, timeout or build failure");
+  return problems;
+}

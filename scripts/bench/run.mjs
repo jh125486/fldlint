@@ -17,7 +17,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseGoBench, parseGuards } from "./lib.mjs";
+import { guardRunProblems, parseGoBench, parseGuards } from "./lib.mjs";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const outDir = join(repo, "tmp", "bench");
@@ -82,7 +82,10 @@ function runGo() {
   const g = sh("go", ["test", "-p=1", "-count=1", "-run=Scaling", "-v", ...pkgs], { cwd: goDir, env: { ...process.env, FLDLINT_BENCH_GUARD: "1" } });
   const text = g.stdout + g.stderr;
   const guards = parseGuards(text);
-  if (guards.length === 0) throw new Error(`no scaling guard result parsed:\n${text}`);
+  // A guard over its limit is informational; a guard that never finished (panic, timeout, build
+  // failure, a package that did not run) is a real error, and go test's output is shown.
+  const problems = guardRunProblems(guards, text);
+  if (problems.length) throw new Error(`${problems.join("; ")}\n${text}`);
   for (const x of guards) log(`guard ${x.ok ? "ok  " : "FAIL"} ${x.name}: ${x.detail}`);
   write("go.json", { results, guards });
 }

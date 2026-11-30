@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.openrewrite.Cursor;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.Recipe;
+import org.openrewrite.RecipeRun;
 import org.openrewrite.SourceFile;
 import org.openrewrite.internal.InMemoryLargeSourceSet;
 import org.openrewrite.java.JavaIsoVisitor;
@@ -114,7 +115,9 @@ class FldlintBench {
         .append("  private final Client client = OpenFeatureAPI.getInstance().getClient(\"c\");\n");
     for (int i = 0; i < calls; i++) {
       b.append("\n  boolean f").append(i).append("(LDClient ld, String u, String k) {\n");
-      switch (r.nextInt(5)) {
+      // Method 0 is always a plain static-key call, so every size has a call the recipe rewrites.
+      int shape = r.nextInt(5);
+      switch (i == 0 ? 0 : shape) {
         case 0:
           b.append("    return ld.boolVariation(\"flag-").append(i);
           b.append("\", LDContext.create(u), false);\n");
@@ -154,7 +157,7 @@ class FldlintBench {
     new JavaIsoVisitor<Integer>() {
       @Override
       public J.MethodInvocation visitMethodInvocation(J.MethodInvocation m, Integer p) {
-        if ("boolVariation".equals(m.getSimpleName())) {
+        if ("boolVariation".equals(m.getSimpleName()) && m.getMethodType() != null) {
           n[0]++;
           if (prove) {
             Cursor c = getCursor();
@@ -196,6 +199,18 @@ class FldlintBench {
       String src = source(n);
       final List<SourceFile> cus = parse(src);
       final int calls = proveAll(cus.get(0), false);
+      // Fail clearly when the work would be skipped (missing SDK types, a broken detector).
+      if (calls != n) {
+        throw new IllegalStateException(
+            "bench input: expected " + n + " type-attributed boolVariation calls, found " + calls);
+      }
+      if (runRecipe(new BoolVariationToOpenFeature(), cus)
+          .getChangeset()
+          .getAllResults()
+          .isEmpty()) {
+        throw new IllegalStateException(
+            "bench input: the recipe changed nothing, although the first method is rewritable");
+      }
       int warm = n >= 1000 ? 3 : 8;
       int runs = n >= 1000 ? 7 : 15;
       final SourceFile cu = cus.get(0);
@@ -236,16 +251,7 @@ class FldlintBench {
               new Runnable() {
                 @Override
                 public void run() {
-                  sink =
-                      recipe.run(
-                          new InMemoryLargeSourceSet(cus),
-                          new InMemoryExecutionContext(
-                              new java.util.function.Consumer<Throwable>() {
-                                @Override
-                                public void accept(Throwable t) {
-                                  throw new IllegalStateException(t);
-                                }
-                              }));
+                  sink = runRecipe(recipe, cus);
                 }
               },
               warm,
@@ -257,6 +263,18 @@ class FldlintBench {
     }
 
     write();
+  }
+
+  private static RecipeRun runRecipe(Recipe recipe, List<SourceFile> cus) {
+    return recipe.run(
+        new InMemoryLargeSourceSet(cus),
+        new InMemoryExecutionContext(
+            new java.util.function.Consumer<Throwable>() {
+              @Override
+              public void accept(Throwable t) {
+                throw new IllegalStateException(t);
+              }
+            }));
   }
 
   private void write() throws IOException {

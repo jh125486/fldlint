@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { compareReports, failedGuards, fmtNs, loadReport, parseGoBench, parseGuards } from "./lib.mjs";
+import { compareReports, failedGuards, fmtNs, guardRunProblems, loadReport, parseGoBench, parseGuards } from "./lib.mjs";
 
 test("parseGoBench", () => {
   const text = [
@@ -73,4 +73,13 @@ test("failedGuards lists only guards that are not ok", () => {
   const rep = { results: [], guards: [{ name: "a", ok: true }, { name: "b", ok: false, detail: "factor=7" }] };
   assert.deepEqual(failedGuards(rep).map((g) => g.name), ["b"]);
   assert.deepEqual(failedGuards({ results: [] }), []);
+});
+
+test("guardRunProblems: red guards are fine, missing or crashed ones are not", () => {
+  const ok = (name) => ({ name, ok: true, detail: "" });
+  const all = ["a/x", "a/y", "b/x"];
+  assert.deepEqual(guardRunProblems([ok("a/x"), { name: "a/y", ok: false, detail: "" }, ok("b/x")], "", all), []);
+  assert.deepEqual(guardRunProblems([ok("a/x"), ok("a/y")], "", all), ["guard did not finish: b/x"]);
+  assert.equal(guardRunProblems([ok("a/x"), ok("a/y"), ok("b/x")], "panic: boom\ngoroutine 1", all).length, 1);
+  assert.equal(guardRunProblems([ok("a/x"), ok("a/y"), ok("b/x")], "FAIL\tpkg [build failed]", all).length, 1);
 });
