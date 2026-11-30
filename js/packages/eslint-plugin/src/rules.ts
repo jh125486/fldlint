@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { readFileSync } from "node:fs";
 import type { Rule, SourceCode } from "eslint";
-import { detect, INVALID_UTF8_MESSAGE, isValidUtf8, mayBeInvalidUtf8, plan, type CallSite, type ScopeManager } from "@fldlint/core";
+import { detect, INVALID_UTF8_MESSAGE, isValidUtf8, UNVERIFIED_UTF8_MESSAGE, mayBeInvalidUtf8, plan, type CallSite, type ScopeManager } from "@fldlint/core";
 import { rules as specRules, skipCategories, type PlanResult, type Rule as SpecRule } from "@fldlint/spec";
 
 interface Finding {
@@ -30,29 +30,49 @@ function findings(sourceCode: SourceCode): Finding[] {
   return found;
 }
 
-// Per file: the invalid-UTF-8 verdict, shared by every fldlint rule.
-const invalidUtf8 = new WeakMap<object, boolean>();
+// Per file: the invalid-UTF-8 verdict (a message id, or null), shared by every fldlint rule.
+const utf8Verdicts = new WeakMap<object, "invalid-utf8" | "unverified-utf8" | null>();
+
+// Files whose text matched their valid bytes exactly: ESLint re-lints the text its own fixes
+// produced (a later fix pass), which no longer equals the file, so that text is accepted while
+// the file is unchanged and still has the same U+FFFD characters (fixes do not touch them).
+const verified = new Map<string, string>();
+
+const countReplacements = (text: string): number => text.split("\uFFFD").length - 1;
 
 /**
  * ESLint hands rules text it has already decoded, with invalid bytes as U+FFFD, so a
  * fix would write U+FFFD back (spec/contracts/invalid-utf8.md). Text without U+FFFD was
- * valid; otherwise the bytes at the file's name decide (also for --stdin with
- * --stdin-filename when that path exists), and a file that cannot be read counts as invalid.
+ * valid. Otherwise the bytes at the file's name decide, but only if they decode to the very
+ * text the rules were given (--stdin with --stdin-filename may name a different file); a file
+ * that cannot be read or does not match cannot be verified, which also skips it.
  */
-function isInvalidUtf8(sourceCode: SourceCode, filename: string): boolean {
-  let invalid = invalidUtf8.get(sourceCode);
-  if (invalid === undefined) {
-    invalid = mayBeInvalidUtf8(sourceCode.text);
-    if (invalid) {
+function utf8Verdict(sourceCode: SourceCode, filename: string): "invalid-utf8" | "unverified-utf8" | null {
+  let verdict = utf8Verdicts.get(sourceCode);
+  if (verdict === undefined) {
+    verdict = null;
+    const { text } = sourceCode;
+    if (mayBeInvalidUtf8(text)) {
       try {
-        invalid = !isValidUtf8(readFileSync(filename));
+        const bytes = readFileSync(filename);
+        // A lenient decode, like ESLint's, which also drops a leading BOM from the text.
+        const disk = new TextDecoder("utf-8").decode(bytes);
+        if (disk === text) {
+          if (!isValidUtf8(bytes)) verdict = "invalid-utf8";
+          else verified.set(filename, disk);
+        } else if (verified.get(filename) !== disk || countReplacements(text) !== countReplacements(disk)) {
+          verified.delete(filename);
+          verdict = "unverified-utf8";
+        }
       } catch {
-        // No file at that name (virtual or stdin without a real path): not verifiable, so never modify it.
+        // No file at that name (virtual or stdin without a real path): not verifiable.
+        verified.delete(filename);
+        verdict = "unverified-utf8";
       }
     }
-    invalidUtf8.set(sourceCode, invalid);
+    utf8Verdicts.set(sourceCode, verdict);
   }
-  return invalid;
+  return verdict;
 }
 
 const skipMessageId = (category: string): string => `skip-${category}`;
@@ -62,6 +82,7 @@ function makeRule(spec: SpecRule): Rule.RuleModule {
   if (spec.message !== undefined) messages.migrate = spec.message;
   if (spec.message !== undefined) messages["migrate-nofix"] = `${spec.message} [no-fix: comment]`;
   messages["invalid-utf8"] = INVALID_UTF8_MESSAGE;
+  messages["unverified-utf8"] = UNVERIFIED_UTF8_MESSAGE;
   for (const [category, { message }] of Object.entries(skipCategories)) {
     messages[skipMessageId(category)] = `${message} [skip: ${category}]`;
   }
@@ -82,10 +103,11 @@ function makeRule(spec: SpecRule): Rule.RuleModule {
       return {
         "Program:exit"() {
           const { sourceCode } = context;
-          if (isInvalidUtf8(sourceCode, context.physicalFilename)) {
+          const utf8 = utf8Verdict(sourceCode, context.physicalFilename);
+          if (utf8) {
             // Every enabled fldlint rule reports it once, with no fix, so turning one rule
             // off or down cannot hide the file; the severity is each rule's own.
-            context.report({ loc: { line: 1, column: 0 }, messageId: "invalid-utf8" });
+            context.report({ loc: { line: 1, column: 0 }, messageId: utf8 });
             return;
           }
           for (const { site, result } of findings(sourceCode)) {

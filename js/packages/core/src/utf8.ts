@@ -3,6 +3,9 @@
 /** The file-level diagnostic text of spec/contracts/invalid-utf8.md. */
 export const INVALID_UTF8_MESSAGE = "File is not valid UTF-8; not analyzed, left unchanged [file: invalid-utf8]";
 
+/** The same, when the file's bytes could not be found or do not match the text that was given. */
+export const UNVERIFIED_UTF8_MESSAGE = "File could not be verified as valid UTF-8; not analyzed, left unchanged [file: invalid-utf8]";
+
 const REPLACEMENT = "�";
 
 /** Whether the file's bytes are valid UTF-8 (RFC 3629). A leading BOM is valid. */

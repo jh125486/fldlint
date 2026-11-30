@@ -166,9 +166,42 @@ describe("files that are not valid UTF-8 (spec/contracts/invalid-utf8.md)", { ti
     expect(off?.messages.some((m) => m.messageId === "invalid-utf8" && m.ruleId !== "fldlint/bool-variation")).toBe(true);
   });
 
-  it("treats text that cannot be checked against a file as invalid", () => {
+  it("treats text that cannot be checked against a file as unverified", () => {
     const messages = lint(SOURCE + "// �\n", "typescript-eslint");
     expect(messages.length).toBeGreaterThan(0);
-    expect(messages.every((m) => m.messageId === "invalid-utf8")).toBe(true);
+    expect(messages.every((m) => m.messageId === "unverified-utf8")).toBe(true);
+    expect(messages[0]?.message).toContain("could not be verified");
+  });
+
+  describe("stdin with --stdin-filename naming an existing file", () => {
+    const stdinText = SOURCE + "// caf�\n";
+    const lintStdin = async (onDisk: Buffer) => {
+      writeFileSync(join(dir, "named.ts"), onDisk);
+      writeConfig();
+      const eslint = new ESLint({ cwd: dir, fix: true, overrideConfigFile: join(dir, "eslint.config.mjs") });
+      const [res] = await eslint.lintText(stdinText, { filePath: join(dir, "named.ts") });
+      return res!;
+    };
+    it("does not trust a valid file with other content", async () => {
+      const res = await lintStdin(Buffer.from("export const other = 1;\n"));
+      expect(res.output).toBeUndefined();
+      expect(res.messages.length).toBeGreaterThan(0);
+      expect(res.messages.every((m) => m.messageId === "unverified-utf8")).toBe(true);
+    });
+    it("allows fixes when the file decodes to the same text", async () => {
+      const res = await lintStdin(Buffer.from(stdinText));
+      expect(res.messages.some((m) => m.messageId === "unverified-utf8" || m.messageId === "invalid-utf8")).toBe(false);
+      expect(res.output).toContain("client.getBooleanValue");
+    });
+    it("allows fixes when the file has a BOM that ESLint removes", async () => {
+      const res = await lintStdin(Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(stdinText)]));
+      expect(res.messages.some((m) => m.messageId === "unverified-utf8" || m.messageId === "invalid-utf8")).toBe(false);
+      expect(res.output).toContain("client.getBooleanValue");
+    });
+    it("reports the file as invalid when its bytes are invalid and match the text", async () => {
+      const res = await lintStdin(Buffer.concat([Buffer.from(SOURCE + "// caf"), Buffer.from([0xe9]), Buffer.from("\n")]));
+      expect(res.output).toBeUndefined();
+      expect(res.messages.every((m) => m.messageId === "invalid-utf8")).toBe(true);
+    });
   });
 });
