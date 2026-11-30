@@ -284,28 +284,31 @@ func TestAnalyzer_NoFixEncoding(t *testing.T) {
 	tests := []struct {
 		name string
 		pkg  string
+		// diags is the number of diagnostics expected, fixes how many carry a fix.
+		diags, fixes int
 	}{
-		{name: "BOM", pkg: "encbom"},
-		{name: "CRLF", pkg: "enccrlf"},
-		{name: "mixed endings", pkg: "encmixed"},
-		{name: "BOM and CRLF", pkg: "encbomcrlf"},
+		{name: "BOM", pkg: "encbom", diags: 1},
+		{name: "CRLF", pkg: "enccrlf", diags: 1},
+		{name: "mixed endings", pkg: "encmixed", diags: 1},
+		{name: "BOM and CRLF", pkg: "encbomcrlf", diags: 1},
+		{name: "one CRLF file and one LF file: only the CRLF file loses its fix", pkg: "encpair", diags: 2, fixes: 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			// The // want comment asserts the " [no-fix: encoding]" message.
 			results := analysistest.Run(t, analysistest.TestData(), analyzer.Analyzer, tt.pkg)
-			n := 0
+			n, fixes := 0, 0
 			for _, res := range results {
 				for _, d := range res.Diagnostics {
 					n++
 					if len(d.SuggestedFixes) != 0 {
-						t.Errorf("%s: diagnostic carries %d fixes, want none", tt.pkg, len(d.SuggestedFixes))
+						fixes++
 					}
 				}
 			}
-			if n != 1 {
-				t.Fatalf("%s: %d diagnostics, want 1", tt.pkg, n)
+			if n != tt.diags || fixes != tt.fixes {
+				t.Fatalf("%s: %d diagnostics with %d fixes, want %d with %d", tt.pkg, n, fixes, tt.diags, tt.fixes)
 			}
 		})
 	}

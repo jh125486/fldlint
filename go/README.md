@@ -64,6 +64,18 @@ go fix -diff -fixtool="$(command -v fldlint-fix)" ./...  # preview
 go1.26.0 (the `go.mod` floor). Do not rely on its exit code there. On go1.26.0
 the `go help fix` text documents `-diff` and `-fixtool` but no exit-code rule.
 
+## Files with a BOM or CRLF
+
+A file that starts with a UTF-8 BOM or contains a CR (CRLF or mixed endings)
+gets the finding with `[no-fix: encoding]` and no fix, in `fldlint -fix`,
+`go vet -fix`, `go fix` and the golangci-lint plugin alike. The x/tools fix
+driver gofmts the whole file, which would drop the BOM and rewrite every line
+ending as LF. The gate lives in the shared analyzer, so the golangci-lint
+plugin withholds these fixes too, even though golangci-lint's own `--fix` might
+not reformat the file (not verified). On Windows with `core.autocrlf=true` the
+checked-out `.go` files are CRLF, so `fldlint -fix` fixes nothing there. An
+opt-out may be added later if needed.
+
 ## JSON
 
 ```sh

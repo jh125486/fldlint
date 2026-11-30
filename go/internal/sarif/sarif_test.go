@@ -462,6 +462,19 @@ func TestConvert(t *testing.T) {
 			},
 		},
 		{
+			name:  "an encoding no-fix suffix",
+			files: map[string]string{"a.go": two},
+			in: func(r string) string {
+				return diagJSON([3]string{"bool-variation", posn(r, "a.go", ":5:6"), "Migrate boolean flag \"k\" to OpenFeature [no-fix: encoding]"})
+			},
+			check: func(t *testing.T, d resultDoc) {
+				r := d.Runs[0].Results[0]
+				if r.Message.Text != `Migrate boolean flag "k" to OpenFeature` || r.Properties["noFix"] != "encoding" {
+					t.Errorf("message %q, properties %v", r.Message.Text, r.Properties)
+				}
+			},
+		},
+		{
 			name:  "go vet output: one object per package",
 			files: map[string]string{"a.go": two, "b.go": two},
 			in: func(r string) string {

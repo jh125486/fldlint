@@ -93,7 +93,7 @@ review the diff.
 
 The x/tools fix driver behind `fldlint -fix`, `go vet -fix` and `go fix`
 gofmts the whole file after applying the edits
-([`driverutil.ApplyFixes`](https://github.com/golang/tools/blob/master/internal/analysis/driverutil/fix.go)),
+([`driverutil.ApplyFixes`](https://github.com/golang/tools/blob/v0.53.0/internal/analysis/driverutil/fix.go)),
 which drops a UTF-8 BOM and rewrites every line ending as LF. A fix would then
 change lines it did not rewrite, so the Go analyzer reports a finding in such a
 file with `[no-fix: encoding]` and offers no fix. JS and Java have no such
