@@ -82,6 +82,16 @@ public abstract class VariationToOpenFeature extends Recipe {
             .build();
     return new JavaIsoVisitor<ExecutionContext>() {
       @Override
+      public J.CompilationUnit visitCompilationUnit(J.CompilationUnit cu, ExecutionContext ctx) {
+        String eol = LineEndings.styleOf(cu.printAll());
+        java.util.Set<java.util.UUID> existing = LineEndings.importIds(cu);
+        J.CompilationUnit result = super.visitCompilationUnit(cu, ctx);
+        // Queued after the visit queued its import changes, so it runs on the new imports.
+        doAfterVisit(LineEndings.normalizeNewImports(existing, eol));
+        return result;
+      }
+
+      @Override
       public J.MethodInvocation visitMethodInvocation(
           J.MethodInvocation method, ExecutionContext ctx) {
         J.MethodInvocation m = super.visitMethodInvocation(method, ctx);

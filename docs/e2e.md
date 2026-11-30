@@ -87,7 +87,6 @@ review the diff.
 |-------|-----------|----------------------|
 | #98 | Go `-fix` drops a UTF-8 BOM and rewrites CRLF as LF | `e2e/go/encoding/expected/fixed.tree/bom/bom.go`, `.../crlf/crlf.go` |
 | #99 | JS and Java replace an invalid UTF-8 byte with U+FFFD in the fixed file | `e2e/js/edge/expected/fixed.tree/src/latin1.ts`, `e2e/java/unbuildable/expected/fixed.tree/src/main/java/e2e/edge/Latin1.java` and `e2e/java/unbuildable/expected/dry-run.patch` |
-| #100 | Java inserts LF-terminated lines into a CRLF file (mixed endings) | `e2e/java/edge/expected/fixed.tree/src/main/java/e2e/edge/Crlf.java` |
 | #101 | JS does not report a client imported from another file or package | `e2e/js/mixed/expected/eslint.txt` (no finding for `beta.ts` and `local.ts`) |
 
 ## Scenario format
