@@ -38,7 +38,7 @@ real tools, and compares. Nothing is written back to `project/`.
 
 `task e2e:js -- --only mixed` and `task e2e:java -- --only edge` run one
 scenario. The JS and Java scenarios run in the `e2e` CI job, which is gated by
-the changed-paths classifier (`.github/scripts/classify-changes.sh`): a change
+the changed-paths classifier (`task ci:classify`): a change
 under `e2e/js` or `e2e/java` turns on the `js` or `java` flag, one under `e2e/go`
 turns on `go`, and any other file under `e2e/` turns on both `js` and `java`.
 
