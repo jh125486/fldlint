@@ -132,9 +132,10 @@ tasks:
       - cd js && npm run build
 
   go:test:
-    desc: Run Go tests with the race detector
+    desc: Run Go tests with the race detector (the e2e package always runs uncached, its inputs are outside the module and the tools it builds are not imported)
     cmds:
-      - cd go && go test -race ./...
+      - cd go && go test -race $(go list ./... | grep -v '/e2e$')
+      - cd go && go test -race -count=1 ./e2e
 
   go:lint:
     desc: Run golangci-lint (pinned v2.15.0 via go run)

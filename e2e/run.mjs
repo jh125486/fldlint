@@ -58,6 +58,24 @@ function readTree(dir) {
 
 const same = (a, b) => a.link === b.link && a.data.equals(b.data);
 
+/** The first tree observed per name in --update mode. */
+let seenTrees = new Map();
+
+/** Two maps of changed files are equal when they hold the same paths with the same content. */
+export function sameTrees(a, b) {
+  if (a.size !== b.size) return false;
+  for (const [rel, e] of a) {
+    const o = b.get(rel);
+    if (!o || !same(e, o)) return false;
+  }
+  return true;
+}
+
+{
+  const f = (s) => new Map([["a", { link: false, data: Buffer.from(s) }]]);
+  if (!sameTrees(f("x"), f("x")) || sameTrees(f("x"), f("y")) || sameTrees(f("x"), new Map())) throw new Error("sameTrees self-check failed");
+}
+
 function checkTree(scn, name, tree, original, work, expectedRoot, ownScenario) {
   const got = readTree(work);
   const orig = readTree(original);
@@ -69,7 +87,7 @@ function checkTree(scn, name, tree, original, work, expectedRoot, ownScenario) {
   if (dir && !foreign) used.add(dir);
   if (update && foreign) return;
   if (update && dir) {
-    rmSync(dir, { recursive: true, force: true });
+    const changed = new Map();
     for (const [rel, e] of got) {
       const o = orig.get(rel);
       if (o && same(o, e)) continue;
@@ -77,6 +95,18 @@ function checkTree(scn, name, tree, original, work, expectedRoot, ownScenario) {
         fail(scn, `step ${name}: symlink ${rel} differs from the original`);
         continue;
       }
+      changed.set(rel, e);
+    }
+    // A tree name used by several steps (after a fixer run and again after running it
+    // on its own output) must be the same each time.
+    const first = seenTrees.get(dir);
+    if (first) {
+      if (!sameTrees(first, changed)) fail(scn, `step ${name}: tree ${treeName} differs from the one recorded by an earlier step; use a different tree name`);
+      return;
+    }
+    seenTrees.set(dir, changed);
+    rmSync(dir, { recursive: true, force: true });
+    for (const [rel, e] of changed) {
       mkdirSync(dirname(join(dir, rel)), { recursive: true });
       writeFileSync(join(dir, rel), e.data);
     }
@@ -218,6 +248,7 @@ async function runScenario(name, ctx) {
   const original = join(root, "e2e", lang, projectName, "project");
   const expectedDir = join(dir, "expected");
   used = new Set();
+  seenTrees = new Map();
   const tmp = mkdtempSync(join(tmpdir(), `fldlint-e2e-${lang}-`));
   const work = join(tmp, "project");
   try {

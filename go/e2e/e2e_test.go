@@ -18,6 +18,7 @@ import (
 	"flag"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -170,6 +171,7 @@ func runScenario(t *testing.T, root, name string) {
 
 	results := map[string]result{}
 	used := map[string]bool{}
+	seen := map[string]map[string]entry{} // -update: the first tree observed per name
 	var baselinePath string
 	for _, s := range sc.Steps {
 		t.Logf("step %s", s.Name)
@@ -245,7 +247,7 @@ func runScenario(t *testing.T, root, name string) {
 			}
 		}
 		if s.Tree != "" {
-			checkTree(t, root, name, s, original, work, used)
+			checkTree(t, root, name, s, original, work, used, seen)
 		}
 	}
 	sweepOrphans(t, root, name, used)
@@ -442,7 +444,7 @@ func readTree(t *testing.T, dir string) map[string]entry {
 
 // checkTree compares the project against the original plus the expected tree,
 // or rewrites the expected tree with -update.
-func checkTree(t *testing.T, root, name string, s step, original, work string, used map[string]bool) {
+func checkTree(t *testing.T, root, name string, s step, original, work string, used map[string]bool, seen map[string]map[string]entry) {
 	t.Helper()
 	got := readTree(t, work)
 	orig := readTree(t, original)
@@ -462,9 +464,7 @@ func checkTree(t *testing.T, root, name string, s step, original, work string, u
 		return // verified by the next normal run; the owner scenario rewrites it
 	}
 	if *update && dir != "" {
-		if err := os.RemoveAll(dir); err != nil {
-			t.Fatal(err)
-		}
+		changed := map[string]entry{}
 		for rel, e := range got {
 			if o, ok := orig[rel]; ok && o == e {
 				continue
@@ -472,6 +472,21 @@ func checkTree(t *testing.T, root, name string, s step, original, work string, u
 			if e.link {
 				t.Fatalf("step %s: symlink %s differs from the original", s.Name, rel)
 			}
+			changed[rel] = e
+		}
+		// A tree name used by several steps (for example after a fixer run and
+		// again after running it on its own output) must be the same each time.
+		if first, ok := seen[tree]; ok {
+			if !maps.Equal(first, changed) {
+				t.Errorf("step %s: tree %q differs from the one recorded by an earlier step; use a different tree name", s.Name, tree)
+			}
+			return
+		}
+		seen[tree] = changed
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err)
+		}
+		for rel, e := range changed {
 			p := filepath.Join(dir, rel)
 			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 				t.Fatal(err)
