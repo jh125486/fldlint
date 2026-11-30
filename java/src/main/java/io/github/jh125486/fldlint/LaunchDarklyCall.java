@@ -165,16 +165,37 @@ final class LaunchDarklyCall {
         return true;
       }
     }
-    final boolean[] declared = {false};
+    FileTypes types = fileTypes(cursor, cu);
+    return types.clash || inheritsUnknownMemberTypes(cursor, types.declaredHere);
+  }
+
+  /** Per-file facts for {@link #importedNameClash}: computed once per file visit, not per call. */
+  private static final class FileTypes {
+    boolean clash;
     final java.util.Set<String> declaredHere = new java.util.HashSet<String>();
+  }
+
+  private static final String FILE_TYPES_KEY =
+      "io.github.jh125486.fldlint.LaunchDarklyCall.fileTypes";
+
+  private static FileTypes fileTypes(Cursor cursor, J.CompilationUnit cu) {
+    Cursor cuCursor = cursor;
+    while (cuCursor != null && !(cuCursor.getValue() instanceof J.CompilationUnit)) {
+      cuCursor = cuCursor.getParent();
+    }
+    FileTypes cached = cuCursor == null ? null : cuCursor.<FileTypes>getMessage(FILE_TYPES_KEY);
+    if (cached != null) {
+      return cached;
+    }
+    final FileTypes types = new FileTypes();
     new org.openrewrite.java.JavaIsoVisitor<Integer>() {
       @Override
       public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration cd, Integer p) {
         if ("ImmutableContext".equals(cd.getSimpleName())) {
-          declared[0] = true;
+          types.clash = true;
         }
         if (cd.getType() != null) {
-          declaredHere.add(cd.getType().getFullyQualifiedName());
+          types.declaredHere.add(cd.getType().getFullyQualifiedName());
         }
         return super.visitClassDeclaration(cd, p);
       }
@@ -184,12 +205,15 @@ final class LaunchDarklyCall {
         // Class and method type parameters: conservatively any in the file.
         if (tp.getName() instanceof J.Identifier
             && "ImmutableContext".equals(((J.Identifier) tp.getName()).getSimpleName())) {
-          declared[0] = true;
+          types.clash = true;
         }
         return super.visitTypeParameter(tp, p);
       }
     }.visit(cu, 0);
-    return declared[0] || inheritsUnknownMemberTypes(cursor, declaredHere);
+    if (cuCursor != null) {
+      cuCursor.putMessage(FILE_TYPES_KEY, types);
+    }
+    return types;
   }
 
   /**
