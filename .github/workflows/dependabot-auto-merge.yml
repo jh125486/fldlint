@@ -7,6 +7,13 @@ name: Dependabot auto-merge
 # checks have passed), even if non-required checks are failing. See
 # CONTRIBUTING.md, "Dependabot auto-merge".
 #
+# Dependabot-triggered runs get a read-only GITHUB_TOKEN by default, and the
+# `permissions` key raises it: GitHub's "Troubleshooting Dependabot on GitHub
+# Actions" says "You can use the `permissions` key in your workflow to increase
+# the access for the token", and "Automating Dependabot with GitHub Actions"
+# uses `pull_request` with `contents: write` and `pull-requests: write` for
+# `gh pr merge --auto`. So `pull_request` (not `pull_request_target`) is enough.
+#
 # Post-merge push workflows may not run for these merges (events caused by
 # GITHUB_TOKEN do not start workflows); this is unverified for asynchronous
 # auto-merge armed by github-actions. After the first auto-merged bump, check
@@ -104,8 +111,10 @@ jobs:
         if: steps.gate.outputs.eligible == 'true'
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh pr merge --auto --squash "$PR_URL"
+        # Pin the merge to the commit that was verified: a later push is not armed.
+        run: gh pr merge --auto --squash --match-head-commit "$HEAD_SHA" "$PR_URL"
 
       # A later push can make an already-armed PR ineligible; never leave
       # auto-merge enabled on a failed or ineligible run.
