@@ -12,7 +12,18 @@ exit: 1
   8:16  warning  Migrate boolean flag "crlf-flag" to OpenFeature  fldlint/bool-variation
 
 <tmp>/project/src/latin1.ts
-  8:16  warning  Migrate boolean flag "latin1-flag" to OpenFeature  fldlint/bool-variation
+  1:1  warning  File is not valid UTF-8; not analyzed, left unchanged [file: invalid-utf8]  fldlint/bool-variation
+  1:1  warning  File is not valid UTF-8; not analyzed, left unchanged [file: invalid-utf8]  fldlint/string-variation
+  1:1  warning  File is not valid UTF-8; not analyzed, left unchanged [file: invalid-utf8]  fldlint/number-variation
+  1:1  warning  File is not valid UTF-8; not analyzed, left unchanged [file: invalid-utf8]  fldlint/json-variation
+  1:1  warning  File is not valid UTF-8; not analyzed, left unchanged [file: invalid-utf8]  fldlint/variation
+  1:1  warning  File is not valid UTF-8; not analyzed, left unchanged [file: invalid-utf8]  fldlint/migration-variation
+  1:1  warning  File is not valid UTF-8; not analyzed, left unchanged [file: invalid-utf8]  fldlint/bool-variation-detail
+  1:1  warning  File is not valid UTF-8; not analyzed, left unchanged [file: invalid-utf8]  fldlint/string-variation-detail
+  1:1  warning  File is not valid UTF-8; not analyzed, left unchanged [file: invalid-utf8]  fldlint/number-variation-detail
+  1:1  warning  File is not valid UTF-8; not analyzed, left unchanged [file: invalid-utf8]  fldlint/json-variation-detail
+  1:1  warning  File is not valid UTF-8; not analyzed, left unchanged [file: invalid-utf8]  fldlint/variation-detail
+  1:1  warning  File is not valid UTF-8; not analyzed, left unchanged [file: invalid-utf8]  fldlint/all-flags-state
 
 <tmp>/project/src/linkfile.ts
   8:16  warning  Migrate boolean flag "linked-flag" to OpenFeature  fldlint/bool-variation
@@ -23,6 +34,6 @@ exit: 1
 <tmp>/project/src/syntax.ts
   12:0  error  Parsing error: '}' expected
 
-✖ 7 problems (1 error, 6 warnings)
-  0 errors and 6 warnings potentially fixable with the `--fix` option.
+✖ 18 problems (1 error, 17 warnings)
+  0 errors and 5 warnings potentially fixable with the `--fix` option.
 

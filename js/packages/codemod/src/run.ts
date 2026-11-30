@@ -1,5 +1,5 @@
 import { rules, skipCategories } from "@fldlint/spec";
-import { analyze, applyEdits, nonOverlapping } from "@fldlint/core";
+import { analyze, applyEdits, INVALID_UTF8_MESSAGE, mayBeInvalidUtf8, nonOverlapping } from "@fldlint/core";
 import type { Edit } from "@fldlint/spec";
 
 /** Safety cap on passes; nesting depth N needs N passes, so this is far beyond real code. */
@@ -30,6 +30,10 @@ function rewritePass(source: string, filePath: string) {
  * left untouched and reported.
  */
 export function runCodemod(source: string, filePath: string, maxPasses = MAX_PASSES): RunResult {
+  // The host hands over decoded text; an invalid byte arrives as U+FFFD and cannot be
+  // checked against the file's bytes here, so such text is never rewritten
+  // (spec/contracts/invalid-utf8.md, step 3).
+  if (mayBeInvalidUtf8(source)) return { output: null, reports: [`${filePath}  invalid-utf8  ${INVALID_UTF8_MESSAGE}`] };
   let current = source;
   const reports: string[] = [];
   try {
