@@ -13,8 +13,14 @@ default behaviour. Exit codes and flags are per ecosystem
 - One `run`; `tool.driver.name` is `fldlint`. `tool.driver.version` is the CLI version.
 - `tool.driver.rules` has one entry per rule in `spec/rules.yaml` that produced
   a result, with `id` equal to the `rules.yaml` rule id, sorted by id.
-- Locations use `artifactLocation.uri` = normalized relative path (see
-  [fingerprint.md](fingerprint.md#path-normalization)) and `uriBaseId: "%SRCROOT%"`;
+- Locations use `artifactLocation.uri` = the normalized relative path (see
+  [fingerprint.md](fingerprint.md#path-normalization)), percent-encoded as a
+  URI reference, and `uriBaseId: "%SRCROOT%"`. Every byte other than ASCII
+  letters, digits, `-`, `.`, `_`, `~` and the `/` separators is written as
+  `%XX` (uppercase hex, non-ASCII as its UTF-8 bytes), so a space, `#`, `?`,
+  `%` and `:` are encoded (`my dir/a#.ts` becomes `my%20dir/a%23.ts`). Only
+  the `uri` is encoded: the fingerprint input stays the unencoded normalized
+  path, so fingerprints and baselines are unchanged;
   `region.startLine`/`startColumn` are 1-based. `startColumn` counts UTF-16
   code units from the start of the line with a tab as one column, which is
   SARIF's default `columnKind`; the run sets it explicitly (see the example).

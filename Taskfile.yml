@@ -34,6 +34,7 @@ tasks:
       - task: spec:check
       - task: workflows:test
       - task: corpus:test
+      - task: bench:test
       - task: parity
 
   check:go:
@@ -274,6 +275,46 @@ tasks:
     cmds:
       - node scripts/corpus/run.mjs run --out tmp/corpus/result.json
       - node scripts/corpus/run.mjs snapshot tmp/corpus/result.json
+
+  bench:
+    desc: All benchmarks (Go, JS, Java; Java skips without a JDK or with FLDLINT_SKIP_JAVA=1), one report in tmp/bench/report.json. Never a PR gate and not part of 'task check'; takes several minutes
+    cmds:
+      - task: bench:go
+      - task: bench:js
+      - task: bench:java
+      - node scripts/bench/run.mjs report
+
+  bench:go:
+    desc: Go benchmarks (detect.Site, planner, whole-package analyzer at 1 to 1000 calls, SARIF conversion) with -benchmem, plus the linear-scaling guards; writes tmp/bench/go.json. BENCHTIME=200x shortens it
+    cmds:
+      - node scripts/bench/run.mjs go
+
+  bench:js:
+    desc: JS benchmarks (core analyze/rewrite, ESLint with the whole plugin on 1000 generated files, the codemod); writes tmp/bench/js.json
+    deps: [js:install]
+    cmds:
+      - cd js && npm run build --silent
+      - node scripts/bench/run.mjs js
+
+  bench:java:
+    desc: Java harness (planner, binding proof, recipe run) and rewrite:dryRun on java/smoke; writes tmp/bench/java.json (FLDLINT_SKIP_JAVA=1 skips)
+    cmds:
+      - node scripts/bench/run.mjs java
+
+  bench:report:
+    desc: Merge the per-language results already in tmp/bench into tmp/bench/report.json
+    cmds:
+      - node scripts/bench/run.mjs report
+
+  bench:compare:
+    desc: Compare two reports, 'task bench:compare -- before.json after.json' (after/before above 1 is slower)
+    cmds:
+      - node scripts/bench/compare.mjs {{.CLI_ARGS}}
+
+  bench:test:
+    desc: Unit tests of the benchmark report helpers (node:test, offline)
+    cmds:
+      - node --test scripts/bench/*.test.mjs
 
   workflows:test:
     desc: Table test for the CI change classifier, plus release-pipeline guards (heredoc syntax, config shape, prepare script, Release Please versions) and the Dependabot verifiers
