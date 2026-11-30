@@ -221,13 +221,34 @@ like. The report keeps that table under `eslint/timing`.
 | `rewrite:dryRun` on `java/smoke` (3 runs) | one small project | 5.4 s median (first run 5.5 s) |
 
 The planner is a handful of branches (the JIT may inline most of it; the number
-is a floor, not a typical cost). The binding proof is the Java hot spot: it
-grows about 100 times for a 10 times larger class (15 ms at 100 calls, 1.5 s at
-1000), where the plain traversal grows about 10 times. The proof walks the
-enclosing class's members for every call, so the cost scales with the number of
-members times the number of calls. A class with 1,000 methods that each call the
-SDK is far from typical, but it is the size at which the proof is more
-than a third of the whole recipe run (1.5 s of 3.9 s). Again a finding, not fixed here (tracked in #103).
+is a floor, not a typical cost). Before the fix below, the binding proof was the
+Java hot spot: it grew about 200 times for a 10 times larger class (15 ms at 100
+calls, 3 s at 1000), where the plain traversal grew about 10 to 20 times. The
+proof rebuilt the declarations of every member of the enclosing class for every
+call (members times calls), and walked the whole compilation unit again for
+pattern bindings; `importedNameClash` also re-walked the unit for every call.
+
+Fixed (issue 103): those facts are now computed once per compilation unit and
+once per class body and kept as messages on the compilation unit's cursor, so
+they live for one file visit and are not shared between files or recipe runs.
+Only the Client-typed members are kept per call; every member name still
+shadows. The recipe output is unchanged (conformance fixtures, `java:smoke`,
+and `ClientBindingProofCacheTest`, which also passes on the old code).
+
+Before and after, same machine (Apple M5 Pro, Darwin 27.2.0 arm64, OpenJDK
+21.0.13.1), one `task bench:java` run each on a laptop that was lightly loaded
+by other work, so one noisy run, not a statistic:
+
+| Benchmark | calls | before | after |
+|-----------|------:|-------:|------:|
+| visitor over the class, no proof | 1 / 10 / 100 / 1000 | 0.05 / 0.05 / 0.15 / 2.7 ms | 0.08 / 0.08 / 0.19 / 1.6 ms |
+| `ClientBindingProof.prove` for every call | 1 / 10 / 100 / 1000 | 0.09 / 0.63 / 15.1 / 3,030 ms | 0.12 / 0.21 / 0.45 / 4.1 ms |
+| whole `BoolVariationToOpenFeature` run | 1 / 10 / 100 / 1000 | 46 / 84 / 131 / 4,247 ms | 58 / 89 / 106 / 1,402 ms |
+
+The proof, including the traversal that finds the calls, now grows about 9
+times for 10 times the calls from 100 to 1000. The whole run still grows about
+13 times from 100 to 1000 calls, so something outside the proof is still
+superlinear; it is not investigated here.
 
 The `rewrite:dryRun` figure includes starting Maven, loading the rewrite plugin and
 parsing one tiny project, so it measures start-up, not per-file cost. A
