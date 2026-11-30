@@ -130,8 +130,8 @@ func stubTree(t *testing.T) map[string]string {
 }
 
 // TestAnalyzer_CommentEdits checks the exact text a fix writes when comments
-// sit inside the call, including CRLF files and a leading BOM, which the
-// golden-file tests above (formatted by gofmt) cannot show.
+// sit inside the call, which the golden-file tests above (formatted by gofmt)
+// cannot show. Files with a BOM or CR get no fix; see TestAnalyzer_NoFixEncoding.
 //
 // Rule 7 exception: same as TestAnalyzer_SuggestedFixes (one exported value,
 // structurally different checks).
@@ -144,8 +144,6 @@ func TestAnalyzer_CommentEdits(t *testing.T) {
 	body := func(call string) string {
 		return head + "func F(ctx context.Context, userKey string) bool {\n\t" + marker + "on, _ := " + call + "\n\treturn on\n}\n"
 	}
-	crlf := func(s string) string { return strings.ReplaceAll(s, "\n", "\r\n") }
-	bom := string(rune(0xFEFF))
 
 	tests := []struct {
 		name string
@@ -166,21 +164,6 @@ func TestAnalyzer_CommentEdits(t *testing.T) {
 			name: "a line comment moves behind the next comma, LF",
 			src:  body("ldClient.BoolVariationCtx(ctx, \"f\", // note\n\t\tldcontext.New(userKey), false)"),
 			want: body("client.BooleanValue(ctx, \"f\", // note\n false, openfeature.NewEvaluationContext(userKey, nil))"),
-		},
-		{
-			name: "a line comment keeps its CRLF terminator",
-			src:  crlf(body("ldClient.BoolVariationCtx(ctx, \"f\", // note\n\t\tldcontext.New(userKey), false)")),
-			want: crlf(body("client.BooleanValue(ctx, \"f\", // note\n false, openfeature.NewEvaluationContext(userKey, nil))")),
-		},
-		{
-			name: "a leading BOM does not shift where comments land",
-			src:  bom + body(`ldClient.BoolVariationCtx(ctx, "f", /* who */ ldcontext.New(userKey), false)`),
-			want: bom + body(`client.BooleanValue(ctx, "f", false, /* who */ openfeature.NewEvaluationContext(userKey, nil))`),
-		},
-		{
-			name: "BOM and CRLF together",
-			src:  bom + crlf(body("ldClient.BoolVariationCtx(ctx, \"f\", // note\n\t\tldcontext.New(userKey), false)")),
-			want: bom + crlf(body("client.BooleanValue(ctx, \"f\", // note\n false, openfeature.NewEvaluationContext(userKey, nil))")),
 		},
 		{
 			name: "comments before and after the call stay where they are",
@@ -286,6 +269,46 @@ func TestAnalyzer_SuggestedFixes(t *testing.T) {
 			}
 			if !slices.Equal(got, tt.removes) || noFix != tt.noFix {
 				t.Fatalf("removal per fix = %q (no-fix diagnostics %d), want %q (%d)", got, noFix, tt.removes, tt.noFix)
+			}
+		})
+	}
+}
+
+// TestAnalyzer_NoFixEncoding checks that a file with a UTF-8 BOM or any CR is
+// reported with the encoding suffix and no fix: the fix driver gofmts the
+// whole file, which would drop the BOM and rewrite every line ending as LF.
+//
+// Rule 7 exception: see TestAnalyzer_SuggestedFixes.
+func TestAnalyzer_NoFixEncoding(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		pkg  string
+		// diags is the number of diagnostics expected, fixes how many carry a fix.
+		diags, fixes int
+	}{
+		{name: "BOM", pkg: "encbom", diags: 1},
+		{name: "CRLF", pkg: "enccrlf", diags: 1},
+		{name: "mixed endings", pkg: "encmixed", diags: 1},
+		{name: "BOM and CRLF", pkg: "encbomcrlf", diags: 1},
+		{name: "one CRLF file and one LF file: only the CRLF file loses its fix", pkg: "encpair", diags: 2, fixes: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			// The // want comment asserts the " [no-fix: encoding]" message.
+			results := analysistest.Run(t, analysistest.TestData(), analyzer.Analyzer, tt.pkg)
+			n, fixes := 0, 0
+			for _, res := range results {
+				for _, d := range res.Diagnostics {
+					n++
+					if len(d.SuggestedFixes) != 0 {
+						fixes++
+					}
+				}
+			}
+			if n != tt.diags || fixes != tt.fixes {
+				t.Fatalf("%s: %d diagnostics with %d fixes, want %d with %d", tt.pkg, n, fixes, tt.diags, tt.fixes)
 			}
 		})
 	}
