@@ -215,9 +215,15 @@ class ClientBindingProofCacheTest {
             "    private final Client first = " + MAKE + ";",
             "    private final boolean after = ld.boolVariation(\"k\", LDContext.create(\"u\"), false);",
             "    boolean a(LDClient ld, String u) { return " + CALL + "; }",
+            "}",
+            "class At {",
+            "    static LDClient ld;",
+            "    static Client wrap(boolean b) { return null; }",
+            "    private final Client client = wrap(ld.boolVariation(\"k\", LDContext.create(\"u\"), false));",
             "}");
-    // An initializer may not read a field declared at or after it; a method may read it.
-    assertEquals(list("unbound-client", "", ""), skips(src));
+    // An initializer may not read a field declared at or after it, itself included; a method
+    // may read it.
+    assertEquals(list("unbound-client", "", "", "unbound-client"), skips(src));
   }
 
   @Test
@@ -276,6 +282,16 @@ class ClientBindingProofCacheTest {
             "}");
     assertEquals(list("unbound-client", ""), skips(blocked, clean));
     assertEquals(list("", "unbound-client"), skips(clean, blocked));
+    // A type named ImmutableContext in one file must not block the rewrite in another.
+    String clash =
+        source(
+            "public class C {",
+            "    private final Client client = " + MAKE + ";",
+            "    boolean a(LDClient ld, String u) { return " + CALL + "; }",
+            "}",
+            "class ImmutableContext {}");
+    assertEquals(list("unbound-client", ""), skips(clash, clean));
+    assertEquals(list("", "unbound-client"), skips(clean, clash));
     // The same input in a second run gives the same answers.
     assertEquals(skips(blocked, clean), skips(blocked, clean));
   }
