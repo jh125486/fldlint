@@ -1,0 +1,59 @@
+{
+  "description": "CRLF line endings and a very long line with non-ASCII text before the call, in a single-module project that compiles: rewrite:dryRun, rewrite:run, a compile after the run, and the run again. Records current behaviour, not desired: the inserted lines of a CRLF file end in LF, giving mixed line endings (#100).",
+  "steps": [
+    {
+      "name": "compile-before",
+      "run": [
+        "mvn",
+        "-q",
+        "compile"
+      ],
+      "exit": 0,
+      "noRecord": true
+    },
+    {
+      "name": "dry-run",
+      "run": [
+        "mvn",
+        "org.openrewrite.maven:rewrite-maven-plugin:6.46.1:dryRun",
+        "-Drewrite.activeRecipes=io.github.jh125486.fldlint.MigrateLaunchDarklyToOpenFeature,io.github.jh125486.fldlint.FindLaunchDarklyUsage"
+      ],
+      "exit": 0,
+      "noRecord": true,
+      "patch": "target/rewrite/rewrite.patch",
+      "tree": "unchanged"
+    },
+    {
+      "name": "run",
+      "run": [
+        "mvn",
+        "org.openrewrite.maven:rewrite-maven-plugin:6.46.1:run",
+        "-Drewrite.activeRecipes=io.github.jh125486.fldlint.MigrateLaunchDarklyToOpenFeature"
+      ],
+      "exit": 0,
+      "noRecord": true,
+      "tree": "fixed"
+    },
+    {
+      "name": "compile-after",
+      "run": [
+        "mvn",
+        "-q",
+        "compile"
+      ],
+      "exit": 0,
+      "noRecord": true
+    },
+    {
+      "name": "run-again",
+      "run": [
+        "mvn",
+        "org.openrewrite.maven:rewrite-maven-plugin:6.46.1:run",
+        "-Drewrite.activeRecipes=io.github.jh125486.fldlint.MigrateLaunchDarklyToOpenFeature"
+      ],
+      "exit": 0,
+      "noRecord": true,
+      "tree": "fixed"
+    }
+  ]
+}

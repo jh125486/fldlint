@@ -1,0 +1,8 @@
+$ fldlint ./...
+exit: 1
+--- stderr
+-: # example.com/invalid-utf8/bad
+bad/bad.go:19:23: invalid UTF-8 encoding
+<tmp>/project/bad/bad.go:19:23: illegal UTF-8 encoding
+fldlint: analysis skipped due to errors in package
+<tmp>/project/good/good.go:15:11: Migrate boolean flag "good-flag" to OpenFeature

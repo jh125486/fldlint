@@ -1,0 +1,8 @@
+$ fldlint ./...
+exit: 3
+--- stderr
+<tmp>/project/app/handlers.go:12:11: Migrate boolean flag "beta-ui" to OpenFeature
+<tmp>/project/app/handlers.go:18:11: Flag key is not a static string [skip: dynamic-key]
+<tmp>/project/cafe/cafe.go:20:35: Migrate boolean flag "cafe-menu" to OpenFeature
+<tmp>/project/darkmode/darkmode.go:21:11: Migrate boolean flag "dark-mode" to OpenFeature
+<tmp>/project/feature/feature.go:14:11: Flag key is not a static string [skip: dynamic-key]

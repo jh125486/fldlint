@@ -1,0 +1,9 @@
+$ eslint --fix .
+exit: 0
+--- stdout
+
+<tmp>/project/packages/app/src/feature.ts
+  8:16  warning  Flag key is not a static string [skip: dynamic-key]  fldlint/bool-variation
+
+✖ 1 problem (0 errors, 1 warning)
+

@@ -1,0 +1,100 @@
+{
+  "description": "A Maven reactor with three modules: lib owns the LaunchDarkly client, app has rewritable calls (aliased static import, non-ASCII prefix, a client from the lib module), skips and a dynamic key, and plain has no LaunchDarkly usage. rewrite:dryRun with both recipes (patch and datatable recorded), failOnDryRunResults, rewrite:run, a compile after the run, the run again, and a clean dryRun with failOnDryRunResults.",
+  "steps": [
+    {
+      "name": "compile-before",
+      "run": [
+        "mvn",
+        "-q",
+        "compile"
+      ],
+      "exit": 0,
+      "noRecord": true
+    },
+    {
+      "name": "dry-run",
+      "run": [
+        "mvn",
+        "org.openrewrite.maven:rewrite-maven-plugin:6.46.1:dryRun",
+        "-Drewrite.activeRecipes=io.github.jh125486.fldlint.MigrateLaunchDarklyToOpenFeature,io.github.jh125486.fldlint.FindLaunchDarklyUsage",
+        "-Drewrite.exportDatatables=true"
+      ],
+      "exit": 0,
+      "noRecord": true,
+      "patch": "target/rewrite/rewrite.patch",
+      "capture": "target/rewrite/datatables/*/io.github.jh125486.fldlint.LaunchDarklyUsage.csv",
+      "contains": [
+        "BUILD SUCCESS"
+      ],
+      "tree": "unchanged"
+    },
+    {
+      "name": "dry-run-fail",
+      "run": [
+        "mvn",
+        "org.openrewrite.maven:rewrite-maven-plugin:6.46.1:dryRun",
+        "-Drewrite.activeRecipes=io.github.jh125486.fldlint.MigrateLaunchDarklyToOpenFeature",
+        "-DfailOnDryRunResults=true"
+      ],
+      "exit": 1,
+      "noRecord": true,
+      "patch": "target/rewrite/rewrite.patch",
+      "contains": [
+        "BUILD FAILURE"
+      ],
+      "tree": "unchanged"
+    },
+    {
+      "name": "run",
+      "run": [
+        "mvn",
+        "org.openrewrite.maven:rewrite-maven-plugin:6.46.1:run",
+        "-Drewrite.activeRecipes=io.github.jh125486.fldlint.MigrateLaunchDarklyToOpenFeature"
+      ],
+      "exit": 0,
+      "noRecord": true,
+      "contains": [
+        "BUILD SUCCESS"
+      ],
+      "tree": "fixed"
+    },
+    {
+      "name": "compile-after",
+      "run": [
+        "mvn",
+        "-q",
+        "compile"
+      ],
+      "exit": 0,
+      "noRecord": true
+    },
+    {
+      "name": "run-again",
+      "run": [
+        "mvn",
+        "org.openrewrite.maven:rewrite-maven-plugin:6.46.1:run",
+        "-Drewrite.activeRecipes=io.github.jh125486.fldlint.MigrateLaunchDarklyToOpenFeature"
+      ],
+      "exit": 0,
+      "noRecord": true,
+      "patch": "target/rewrite/rewrite.patch",
+      "tree": "fixed"
+    },
+    {
+      "name": "dry-run-clean",
+      "run": [
+        "mvn",
+        "org.openrewrite.maven:rewrite-maven-plugin:6.46.1:dryRun",
+        "-Drewrite.activeRecipes=io.github.jh125486.fldlint.MigrateLaunchDarklyToOpenFeature",
+        "-DfailOnDryRunResults=true"
+      ],
+      "exit": 0,
+      "noRecord": true,
+      "patch": "target/rewrite/rewrite.patch",
+      "contains": [
+        "BUILD SUCCESS"
+      ],
+      "tree": "fixed"
+    }
+  ]
+}

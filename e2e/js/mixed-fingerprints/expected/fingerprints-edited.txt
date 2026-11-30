@@ -1,0 +1,6 @@
+$ fingerprints
+exit: 0
+--- stdout
+e17dea888f2fe89ce46fe23cd96c09d3 bool-variation packages/app/src/cafe.ts:8:44 "cafe-menu"
+be67e5e7f7856fe9e3e17fe0b8a2b90e bool-variation packages/app/src/darkmode.ts:10:16 "dark-mode"
+8241619f94b3a9bc8858bc1d91cf8a71 bool-variation packages/app/src/feature.ts:8:16 -

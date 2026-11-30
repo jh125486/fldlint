@@ -1,0 +1,16 @@
+$ eslint .
+exit: 0
+--- stdout
+
+<tmp>/project/packages/app/src/cafe.ts
+  8:44  warning  Migrate boolean flag "cafe-menu" to OpenFeature  fldlint/bool-variation
+
+<tmp>/project/packages/app/src/darkmode.ts
+  8:16  warning  Migrate boolean flag "dark-mode" to OpenFeature  fldlint/bool-variation
+
+<tmp>/project/packages/app/src/feature.ts
+  8:16  warning  Flag key is not a static string [skip: dynamic-key]  fldlint/bool-variation
+
+✖ 3 problems (0 errors, 3 warnings)
+  0 errors and 2 warnings potentially fixable with the `--fix` option.
+

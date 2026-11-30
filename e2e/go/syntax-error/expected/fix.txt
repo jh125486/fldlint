@@ -1,0 +1,9 @@
+$ fldlint -fix ./...
+exit: 1
+--- stderr
+-: # example.com/syntax-error/syntax
+syntax/syntax.go:19:14: syntax error: unexpected {, expected )
+<tmp>/project/syntax/syntax.go:19:14: expected ')', found '{'
+<tmp>/project/syntax/syntax.go:19:16: expected ')', found 'EOF'
+<tmp>/project/syntax/syntax.go:19:16: expected ';', found 'EOF'
+<tmp>/project/syntax/syntax.go:19:16: missing ',' in parameter list

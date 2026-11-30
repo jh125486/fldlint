@@ -1,0 +1,55 @@
+{
+  "description": "Fingerprints (computed with @fldlint/core, the engine behind the plugin) are identical across two runs, unchanged by edits to unrelated lines, and the shared baseline marks every finding unchanged.",
+  "projectFrom": "mixed",
+  "steps": [
+    {
+      "name": "fingerprints",
+      "run": [
+        "fingerprints"
+      ]
+    },
+    {
+      "name": "fingerprints-again",
+      "run": [
+        "fingerprints"
+      ],
+      "sameOutputAs": "fingerprints"
+    },
+    {
+      "name": "baseline",
+      "writeBaseline": "fingerprints"
+    },
+    {
+      "name": "edit-unrelated",
+      "edit": [
+        {
+          "file": "packages/app/src/darkmode.ts",
+          "prepend": "// An unrelated edit that moves every line down.\n\n"
+        },
+        {
+          "file": "packages/plain/src/plain.ts",
+          "prepend": "// Another unrelated edit.\n"
+        }
+      ],
+      "tree": "edited"
+    },
+    {
+      "name": "fingerprints-edited",
+      "run": [
+        "fingerprints"
+      ],
+      "sameFingerprintsAs": "fingerprints"
+    },
+    {
+      "name": "fingerprints-baselined",
+      "run": [
+        "fingerprints",
+        "--baseline",
+        "{baseline}"
+      ],
+      "contains": [
+        "unchanged"
+      ]
+    }
+  ]
+}

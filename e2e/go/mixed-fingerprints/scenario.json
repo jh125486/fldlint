@@ -1,0 +1,89 @@
+{
+  "description": "Fingerprints are stable: identical across two runs, unchanged by edits to unrelated lines (positions move, fingerprints do not), and the shared baseline marks every result unchanged.",
+  "projectFrom": "mixed",
+  "steps": [
+    {
+      "name": "json",
+      "run": [
+        "fldlint",
+        "-json",
+        "./..."
+      ],
+      "exit": 0
+    },
+    {
+      "name": "sarif",
+      "run": [
+        "fldlint-sarif",
+        "-root",
+        "."
+      ],
+      "stdinFrom": "json",
+      "exit": 0
+    },
+    {
+      "name": "sarif-again",
+      "run": [
+        "fldlint-sarif",
+        "-root",
+        "."
+      ],
+      "stdinFrom": "json",
+      "exit": 0,
+      "sameOutputAs": "sarif"
+    },
+    {
+      "name": "baseline",
+      "writeBaseline": "sarif"
+    },
+    {
+      "name": "edit-unrelated",
+      "edit": [
+        {
+          "file": "darkmode/darkmode.go",
+          "prepend": "// An unrelated edit that moves every line down.\n\n"
+        },
+        {
+          "file": "plain/plain.go",
+          "prepend": "// Another unrelated edit.\n"
+        }
+      ],
+      "tree": "edited"
+    },
+    {
+      "name": "json-edited",
+      "run": [
+        "fldlint",
+        "-json",
+        "./..."
+      ],
+      "exit": 0
+    },
+    {
+      "name": "sarif-edited",
+      "run": [
+        "fldlint-sarif",
+        "-root",
+        "."
+      ],
+      "stdinFrom": "json-edited",
+      "exit": 0,
+      "sameFingerprintsAs": "sarif"
+    },
+    {
+      "name": "sarif-baselined",
+      "run": [
+        "fldlint-sarif",
+        "-root",
+        ".",
+        "-baseline",
+        "{baseline}"
+      ],
+      "stdinFrom": "json-edited",
+      "exit": 0,
+      "contains": [
+        "\"baselineState\": \"unchanged\""
+      ]
+    }
+  ]
+}

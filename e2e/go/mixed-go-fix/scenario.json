@@ -1,0 +1,39 @@
+{
+  "description": "go fix -fixtool on the mixed project: the same rewrite as fldlint -fix, still compiling, and idempotent.",
+  "projectFrom": "mixed",
+  "steps": [
+    {
+      "name": "go-fix",
+      "run": [
+        "go",
+        "fix",
+        "-fixtool={fldlint-fix}",
+        "./..."
+      ],
+      "exit": 0,
+      "noRecord": true,
+      "tree": "mixed:fixed"
+    },
+    {
+      "name": "build",
+      "run": [
+        "go",
+        "build",
+        "./..."
+      ],
+      "exit": 0
+    },
+    {
+      "name": "go-fix-again",
+      "run": [
+        "go",
+        "fix",
+        "-fixtool={fldlint-fix}",
+        "./..."
+      ],
+      "exit": 0,
+      "noRecord": true,
+      "tree": "mixed:fixed"
+    }
+  ]
+}
