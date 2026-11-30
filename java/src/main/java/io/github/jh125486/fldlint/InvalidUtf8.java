@@ -11,11 +11,11 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+import java.util.UUID;
 import java.util.WeakHashMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.openrewrite.ExecutionContext;
@@ -42,11 +42,14 @@ final class InvalidUtf8 {
 
   private static final String BOM = String.valueOf((char) 0xFEFF);
 
-  // One warning per file per run, whichever recipe sees it first: keyed by the run's execution
-  // context (shared by that run's recipes), weakly so a finished run is forgotten. A recipe must
-  // not write to the context itself.
-  private static final Map<ExecutionContext, Set<String>> REPORTED =
-      Collections.synchronizedMap(new WeakHashMap<ExecutionContext, Set<String>>());
+  // The verdict per file, decided once on first sight in a run: keyed by the run's execution
+  // context (shared by that run's recipes and cycles), weakly so a finished run is forgotten.
+  // Later recipes and cycles see a tree that earlier recipes may already have edited, which no
+  // longer matches the bytes on disk, so they must reuse the first verdict. A recipe must not write
+  // to the context itself. The empty string means the file may be processed.
+  private static final String PROCEED = "";
+  private static final Map<ExecutionContext, Map<UUID, String>> VERDICTS =
+      Collections.synchronizedMap(new WeakHashMap<ExecutionContext, Map<UUID, String>>());
   private static final Logger LOG = Logger.getLogger(InvalidUtf8.class.getName());
 
   private InvalidUtf8() {}
@@ -78,6 +81,20 @@ final class InvalidUtf8 {
    * cannot be found cannot be verified and is skipped too, so it is never modified.
    */
   static String skipReason(SourceFile file, ExecutionContext ctx) {
+    Map<UUID, String> verdicts = VERDICTS.computeIfAbsent(ctx, k -> new ConcurrentHashMap<>());
+    String verdict = verdicts.get(file.getId());
+    if (verdict == null) {
+      String reason = decide(file);
+      if (reason != null) {
+        LOG.log(Level.WARNING, "{0}: {1}", new Object[] {file.getSourcePath(), reason});
+      }
+      verdict = reason == null ? PROCEED : reason;
+      verdicts.put(file.getId(), verdict);
+    }
+    return PROCEED.equals(verdict) ? null : verdict;
+  }
+
+  private static String decide(SourceFile file) {
     Charset charset = file.getCharset();
     boolean guessed = charset != null && !StandardCharsets.UTF_8.equals(charset);
     String text = file.printAll();
@@ -86,11 +103,7 @@ final class InvalidUtf8 {
     }
     Path path = file.getSourcePath();
     byte[] bytes = locate(path, charset == null ? StandardCharsets.UTF_8 : charset, text);
-    String reason = bytes == null ? UNVERIFIED : isValid(bytes) ? null : MESSAGE;
-    if (reason != null) {
-      report(ctx, path.toString(), reason);
-    }
-    return reason;
+    return bytes == null ? UNVERIFIED : isValid(bytes) ? null : MESSAGE;
   }
 
   /** The bytes of the file the text came from, or null when no candidate matches it. */
@@ -123,13 +136,5 @@ final class InvalidUtf8 {
 
   private static String strip(String s) {
     return s.startsWith(BOM) ? s.substring(1) : s;
-  }
-
-  private static void report(ExecutionContext ctx, String path, String message) {
-    Set<String> seen =
-        REPORTED.computeIfAbsent(ctx, k -> Collections.synchronizedSet(new HashSet<String>()));
-    if (seen.add(path)) {
-      LOG.log(Level.WARNING, "{0}: {1}", new Object[] {path, message});
-    }
   }
 }

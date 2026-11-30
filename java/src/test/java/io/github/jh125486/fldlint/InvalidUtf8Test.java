@@ -11,14 +11,19 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.SourceFile;
 import org.openrewrite.internal.StringUtils;
+import org.openrewrite.java.tree.J;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
@@ -204,6 +209,103 @@ class InvalidUtf8Test implements RewriteTest {
                     spec.parser(FixtureParsers.forCase(""))
                         .recipe(new BoolVariationToOpenFeature()),
                 java(source)));
+  }
+
+  private static final String TWO_CALLS =
+      "package flags;\n"
+          + "\n"
+          + "import com.launchdarkly.sdk.LDContext;\n"
+          + "import com.launchdarkly.sdk.server.LDClient;\n"
+          + "import dev.openfeature.sdk.Client;\n"
+          + "import dev.openfeature.sdk.OpenFeatureAPI;\n"
+          + "\n"
+          + "public class Checkout {\n"
+          + "    private final Client client = OpenFeatureAPI.getInstance().getClient(\"c\");\n"
+          + "\n"
+          + "    boolean f(LDClient ld, String u) {\n"
+          + "        return ld.boolVariation(\"k\", LDContext.create(u), false);\n"
+          + "    }\n"
+          + "\n"
+          + "    String g(LDClient ld, String u) {\n"
+          + "        return ld.stringVariation(\"s\", LDContext.create(u), \"d\");\n"
+          + "    }\n"
+          + "    // %s\n"
+          + "}\n";
+
+  /** Runs the bool and string recipes in one run and expects both calls migrated, no warning. */
+  private void migratesBothCallsWithoutWarning(
+      String source, Charset charset, Path dir, byte[] onDisk) throws IOException {
+    final List<String> logged = new ArrayList<String>();
+    Handler handler =
+        new Handler() {
+          @Override
+          public void publish(LogRecord record) {
+            logged.add(record.getMessage());
+          }
+
+          @Override
+          public void flush() {}
+
+          @Override
+          public void close() {}
+        };
+    Logger log = Logger.getLogger(InvalidUtf8.class.getName());
+    log.addHandler(handler);
+    try {
+      withRoot(
+          dir,
+          onDisk,
+          () ->
+              rewriteRun(
+                  spec ->
+                      spec.parser(FixtureParsers.forCase(""))
+                          .recipes(
+                              new BoolVariationToOpenFeature(), new StringVariationToOpenFeature()),
+                  java(
+                      source,
+                      src ->
+                          src.mapBeforeRecipe(cu -> (J.CompilationUnit) cu.withCharset(charset))
+                              .after(actual -> {
+                                assertTrue(actual.contains("getBooleanValue"), actual);
+                                assertTrue(actual.contains("getStringValue"), actual);
+                                return actual;
+                              }))));
+    } finally {
+      log.removeHandler(handler);
+    }
+    assertTrue(logged.isEmpty(), logged.toString());
+  }
+
+  @Test
+  void aValidReplacementCharacterFileIsFullyMigratedByLaterRecipes(@TempDir Path dir)
+      throws IOException {
+    // The second recipe sees a tree the first already edited; it must reuse the first verdict.
+    String source = String.format(TWO_CALLS, "caf" + InvalidUtf8.REPLACEMENT);
+    migratesBothCallsWithoutWarning(
+        source,
+        StandardCharsets.UTF_8,
+        dir,
+        StringUtils.trimIndentPreserveCRLF(source).getBytes(StandardCharsets.UTF_8));
+  }
+
+  @Test
+  void anAsciiFileWithAnIso88591CharsetIsFullyMigratedByLaterRecipes(@TempDir Path dir)
+      throws IOException {
+    String source = String.format(TWO_CALLS, "plain");
+    migratesBothCallsWithoutWarning(
+        source,
+        StandardCharsets.ISO_8859_1,
+        dir,
+        StringUtils.trimIndentPreserveCRLF(source).getBytes(StandardCharsets.UTF_8));
+  }
+
+  @Test
+  void aSourcePathIsAlsoResolvedAgainstAnAncestorOfTheWorkingDirectory() throws IOException {
+    // Tests run in java/, so java/pom.xml is "java/pom.xml" from the repository root above it.
+    Path pom = Paths.get("pom.xml");
+    String text = new String(Files.readAllBytes(pom), CP1252);
+    assertNull(
+        InvalidUtf8.skipReason(parse(text, Paths.get("java").resolve("pom.xml"), CP1252), CTX));
   }
 
   @Test
