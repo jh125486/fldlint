@@ -1,9 +1,13 @@
 package io.github.jh125486.fldlint;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import org.openrewrite.Cursor;
 import org.openrewrite.Tree;
 import org.openrewrite.java.JavaIsoVisitor;
@@ -57,6 +61,246 @@ final class ClientBindingProof {
       this.finalModifier = finalModifier;
       this.hasInitializerOrIsParam = hasInitializerOrIsParam;
     }
+
+    /** A fresh, not yet restricted, copy: {@link #noCandidate} is per call. */
+    Decl copy() {
+      return new Decl(
+          name,
+          ident,
+          client,
+          field,
+          staticField,
+          captured,
+          finalModifier,
+          hasInitializerOrIsParam);
+    }
+  }
+
+  /**
+   * What the proof learns about one class body (or anonymous class body), independent of the call
+   * being proved: which members are Client-typed fields, every name the body declares or inherits,
+   * and where each member sits. Built once per body and reused by every call inside it.
+   */
+  private static final class ClassScope {
+    /**
+     * A Client-typed field; {@code member} is its index in the body (-1 for a record component).
+     */
+    static final class Entry {
+      final Decl decl;
+      final int member;
+      final boolean recordComponent;
+
+      Entry(Decl decl, int member, boolean recordComponent) {
+        this.decl = decl;
+        this.member = member;
+        this.recordComponent = recordComponent;
+      }
+    }
+
+    /** Unknown supertypes: an inherited field cannot be ruled out, so nothing is provable. */
+    boolean unprovable;
+
+    final List<Entry> clients = new ArrayList<Entry>();
+    final Set<String> names = new HashSet<String>();
+    private final Map<UUID, Integer> memberIndex = new HashMap<UUID, Integer>();
+
+    int indexOf(UUID id) {
+      Integer i = memberIndex.get(id);
+      return i == null ? -1 : i;
+    }
+
+    static ClassScope of(J.Block block, Object parentValue) {
+      ClassScope scope = new ClassScope();
+      boolean isInterface =
+          parentValue instanceof J.ClassDeclaration
+              && ((J.ClassDeclaration) parentValue).getKind()
+                  == J.ClassDeclaration.Kind.Type.Interface;
+      List<org.openrewrite.java.tree.Statement> members = block.getStatements();
+      for (int i = 0; i < members.size(); i++) {
+        org.openrewrite.java.tree.Statement member = members.get(i);
+        if (!scope.memberIndex.containsKey(member.getId())) {
+          scope.memberIndex.put(member.getId(), i);
+        }
+        if (member instanceof J.EnumValueSet) {
+          // Enum constants are static fields: they shadow, and are never a binding.
+          for (J.EnumValue ev : ((J.EnumValueSet) member).getEnums()) {
+            scope.names.add(ev.getName().getSimpleName());
+          }
+        }
+        if (member instanceof J.VariableDeclarations) {
+          List<Decl> level = new ArrayList<Decl>();
+          addVariables(level, (J.VariableDeclarations) member, true, isInterface, false, false);
+          for (Decl d : level) {
+            scope.names.add(d.name);
+            if (d.client) {
+              scope.clients.add(new Entry(d, i, false));
+            }
+          }
+        }
+      }
+      if (parentValue instanceof J.ClassDeclaration
+          && ((J.ClassDeclaration) parentValue).getPrimaryConstructor() != null) {
+        // Record components are fields the visitor does not list as members: shadow only.
+        for (org.openrewrite.java.tree.Statement rc :
+            ((J.ClassDeclaration) parentValue).getPrimaryConstructor()) {
+          if (rc instanceof J.VariableDeclarations) {
+            List<Decl> level = new ArrayList<Decl>();
+            addVariables(level, (J.VariableDeclarations) rc, true, false, false, false);
+            for (Decl d : level) {
+              scope.names.add(d.name);
+              if (d.client) {
+                scope.clients.add(new Entry(d, -1, true));
+              }
+            }
+          }
+        }
+      }
+      // Inherited fields hide an outer variable of the same name. Unknown supertypes cannot be
+      // ruled out, so the proof gives up.
+      if (parentValue instanceof J.ClassDeclaration
+          && !declaredSupertypesResolved((J.ClassDeclaration) parentValue)) {
+        scope.unprovable = true;
+        return scope;
+      }
+      if (parentValue instanceof J.NewClass
+          && ((J.NewClass) parentValue).getClazz() != null
+          && (((J.NewClass) parentValue).getClazz().getType() == null
+              || ((J.NewClass) parentValue).getClazz().getType() instanceof JavaType.Unknown)) {
+        scope.unprovable = true;
+        return scope;
+      }
+      JavaType own =
+          parentValue instanceof J.ClassDeclaration
+              ? ((J.ClassDeclaration) parentValue).getType()
+              : ((J.NewClass) parentValue).getType();
+      Set<String> inherited = inheritedFieldNames(own);
+      if (inherited == null) {
+        scope.unprovable = true;
+        return scope;
+      }
+      scope.names.addAll(inherited);
+      return scope;
+    }
+  }
+
+  /**
+   * What the proof learns about one file, computed on first use and kept on the cursor of the
+   * compilation unit, so it lives exactly as long as that visit: no static state, nothing shared
+   * between files or recipe runs. Without a compilation unit on the cursor path nothing is kept.
+   */
+  private static final class FileFacts {
+    private static final String KEY = "io.github.jh125486.fldlint.ClientBindingProof.facts";
+
+    final J.CompilationUnit cu;
+    private Set<String> patternNames;
+    private Set<String> reassigned;
+    private final IdentityHashMap<J.Block, ClassScope> scopes =
+        new IdentityHashMap<J.Block, ClassScope>();
+
+    private FileFacts(J.CompilationUnit cu) {
+      this.cu = cu;
+    }
+
+    static FileFacts of(Cursor start) {
+      for (Cursor c = start; c != null; c = c.getParent()) {
+        if (c.getValue() instanceof J.CompilationUnit) {
+          FileFacts facts = c.getMessage(KEY);
+          if (facts == null) {
+            facts = new FileFacts((J.CompilationUnit) c.getValue());
+            c.putMessage(KEY, facts);
+          }
+          return facts;
+        }
+      }
+      return new FileFacts(null);
+    }
+
+    ClassScope classScope(J.Block block, Object parentValue) {
+      ClassScope scope = scopes.get(block);
+      if (scope == null) {
+        scope = ClassScope.of(block, parentValue);
+        scopes.put(block, scope);
+      }
+      return scope;
+    }
+
+    /** Names bound by instanceof patterns and switch case labels anywhere in the file. */
+    Set<String> patternBindingNames() {
+      if (patternNames == null) {
+        final Set<String> names = new HashSet<String>();
+        new JavaIsoVisitor<Set<String>>() {
+          @Override
+          public J.InstanceOf visitInstanceOf(J.InstanceOf instanceOf, Set<String> acc) {
+            if (instanceOf.getPattern() != null) {
+              collectIdentifiers(instanceOf.getPattern(), acc);
+            }
+            return super.visitInstanceOf(instanceOf, acc);
+          }
+
+          @Override
+          public J.Case visitCase(J.Case c, Set<String> acc) {
+            for (J label : c.getCaseLabels()) {
+              if (!(label instanceof J.Literal)) {
+                collectIdentifiers(label, acc);
+              }
+            }
+            return super.visitCase(c, acc);
+          }
+        }.visit(cu, names);
+        patternNames = names;
+      }
+      return patternNames;
+    }
+
+    /**
+     * Conservative: every name that has an assignment, compound assignment, ++ or -- anywhere in
+     * the file.
+     */
+    Set<String> reassignedNames() {
+      if (reassigned == null) {
+        final Set<String> names = new HashSet<String>();
+        new JavaIsoVisitor<Integer>() {
+          private void add(Expression e) {
+            if (e instanceof J.Identifier) {
+              names.add(((J.Identifier) e).getSimpleName());
+            }
+          }
+
+          @Override
+          public J.Assignment visitAssignment(J.Assignment a, Integer p) {
+            add(a.getVariable());
+            return super.visitAssignment(a, p);
+          }
+
+          @Override
+          public J.AssignmentOperation visitAssignmentOperation(
+              J.AssignmentOperation a, Integer p) {
+            add(a.getVariable());
+            return super.visitAssignmentOperation(a, p);
+          }
+
+          @Override
+          public J.Unary visitUnary(J.Unary u, Integer p) {
+            if (u.getOperator().isModifying()) {
+              add(u.getExpression());
+            }
+            return super.visitUnary(u, p);
+          }
+        }.visit(cu, 0);
+        reassigned = names;
+      }
+      return reassigned;
+    }
+  }
+
+  private static void collectIdentifiers(J tree, Set<String> acc) {
+    new JavaIsoVisitor<Set<String>>() {
+      @Override
+      public J.Identifier visitIdentifier(J.Identifier identifier, Set<String> names) {
+        names.add(identifier.getSimpleName());
+        return identifier;
+      }
+    }.visit(tree, acc);
   }
 
   /**
@@ -65,7 +309,8 @@ final class ClientBindingProof {
    * @param start the cursor of the call (its value is the call, or the node it replaced)
    */
   static J.Identifier prove(Cursor start) {
-    Set<String> shadowed = new HashSet<String>();
+    FileFacts facts = FileFacts.of(start);
+    List<Set<String>> shadowed = new ArrayList<Set<String>>();
     boolean staticSoFar = false;
     // Inside explicit this(..)/super(..) arguments: no instance fields, but parameters are fine.
     boolean noInstanceFields = false;
@@ -76,6 +321,7 @@ final class ClientBindingProof {
       Cursor parent = treeCursor(c.getParent());
       Object parentValue = parent == null ? null : parent.getValue();
       List<Decl> level = new ArrayList<Decl>();
+      Set<String> classNames = null;
       if (v instanceof J.ClassDeclaration
           && (((J.ClassDeclaration) v).getKind() != J.ClassDeclaration.Kind.Type.Class
               || ((J.ClassDeclaration) v).hasModifier(J.Modifier.Type.Static))) {
@@ -95,13 +341,12 @@ final class ClientBindingProof {
       if (v instanceof J.Block) {
         J.Block block = (J.Block) v;
         if (isClassBody(block, parentValue)) {
-          boolean isInterface =
-              parentValue instanceof J.ClassDeclaration
-                  && ((J.ClassDeclaration) parentValue).getKind()
-                      == J.ClassDeclaration.Kind.Type.Interface;
+          ClassScope scope = facts.classScope(block, parentValue);
+          if (scope.unprovable) {
+            return null;
+          }
           staticSoFar |= memberIsStatic(child);
-          List<org.openrewrite.java.tree.Statement> members = block.getStatements();
-          int memberIdx = child == null ? -1 : indexOf(members, child);
+          int memberIdx = child instanceof Tree ? scope.indexOf(((Tree) child).getId()) : -1;
           // A field initializer or an initializer block may not name a field declared at or after
           // it by its simple name (JLS 8.3.3).
           boolean forwardRestricted =
@@ -127,90 +372,26 @@ final class ClientBindingProof {
                       || (child instanceof J.VariableDeclarations
                           && !((J.VariableDeclarations) child)
                               .hasModifier(J.Modifier.Type.Static)));
-          for (int i = 0; i < members.size(); i++) {
-            if (members.get(i) instanceof J.EnumValueSet) {
-              // Enum constants are static fields: they shadow, and are never a binding.
-              for (J.EnumValue ev : ((J.EnumValueSet) members.get(i)).getEnums()) {
-                int before = level.size();
-                level.add(
-                    new Decl(
-                        ev.getName().getSimpleName(),
-                        ev.getName(),
-                        false,
-                        true,
-                        true,
-                        captured,
-                        true,
-                        true));
-                markNoCandidate(level, before);
+          // Only the Client-typed members can be a binding; every member name still shadows
+          // (classNames). Both are computed once per class body, not once per call.
+          for (ClassScope.Entry e : scope.clients) {
+            Decl d = e.decl.copy();
+            if (e.recordComponent) {
+              d.noCandidate = true;
+            } else {
+              if (forwardRestricted && e.member >= memberIdx) {
+                d.noCandidate = true;
+              }
+              if (enumInstanceInit && d.staticField) {
+                d.noCandidate = true;
+              }
+              if (blankFinalUnsafe && d.finalModifier && !d.hasInitializerOrIsParam) {
+                d.noCandidate = true;
               }
             }
-            if (members.get(i) instanceof J.VariableDeclarations) {
-              int before = level.size();
-              addVariables(
-                  level,
-                  (J.VariableDeclarations) members.get(i),
-                  true,
-                  isInterface,
-                  captured,
-                  false);
-              if (forwardRestricted && i >= memberIdx) {
-                markNoCandidate(level, before);
-              }
-              if (enumInstanceInit) {
-                for (int k = before; k < level.size(); k++) {
-                  if (level.get(k).staticField) {
-                    level.get(k).noCandidate = true;
-                  }
-                }
-              }
-              if (blankFinalUnsafe) {
-                for (int k = before; k < level.size(); k++) {
-                  Decl blank = level.get(k);
-                  if (blank.finalModifier && !blank.hasInitializerOrIsParam) {
-                    blank.noCandidate = true;
-                  }
-                }
-              }
-            }
+            level.add(d);
           }
-          if (parentValue instanceof J.ClassDeclaration
-              && ((J.ClassDeclaration) parentValue).getPrimaryConstructor() != null) {
-            // Record components are fields the visitor does not list as members: shadow only.
-            for (org.openrewrite.java.tree.Statement rc :
-                ((J.ClassDeclaration) parentValue).getPrimaryConstructor()) {
-              if (rc instanceof J.VariableDeclarations) {
-                int before = level.size();
-                addVariables(level, (J.VariableDeclarations) rc, true, false, captured, false);
-                markNoCandidate(level, before);
-              }
-            }
-          }
-          // Inherited fields hide an outer variable of the same name. Unknown supertypes cannot be
-          // ruled out, so the proof gives up.
-          JavaType own =
-              parentValue instanceof J.ClassDeclaration
-                  ? ((J.ClassDeclaration) parentValue).getType()
-                  : ((J.NewClass) parentValue).getType();
-          if (parentValue instanceof J.ClassDeclaration
-              && !declaredSupertypesResolved((J.ClassDeclaration) parentValue)) {
-            return null;
-          }
-          if (parentValue instanceof J.NewClass
-              && ((J.NewClass) parentValue).getClazz() != null
-              && (((J.NewClass) parentValue).getClazz().getType() == null
-                  || ((J.NewClass) parentValue).getClazz().getType() instanceof JavaType.Unknown)) {
-            return null;
-          }
-          Set<String> inherited = inheritedFieldNames(own);
-          if (inherited == null) {
-            return null;
-          }
-          for (String name : inherited) {
-            int before = level.size();
-            level.add(new Decl(name, null, false, true, false, captured, true, true));
-            markNoCandidate(level, before);
-          }
+          classNames = scope.names;
           crossesClass = true;
         } else {
           List<org.openrewrite.java.tree.Statement> statements = block.getStatements();
@@ -307,7 +488,7 @@ final class ClientBindingProof {
             level, ((J.Try.Catch) v).getParameter().getTree(), false, false, captured, true);
       }
 
-      if (!level.isEmpty()) {
+      if (!level.isEmpty() || classNames != null) {
         List<Decl> accessible = new ArrayList<Decl>();
         for (Decl d : level) {
           // A client that is in scope but not readable here (not yet declared, not yet
@@ -332,27 +513,38 @@ final class ClientBindingProof {
         }
         if (accessible.size() == 1) {
           Decl d = accessible.get(0);
-          if (shadowed.contains(d.name)) {
+          for (Set<String> names : shadowed) {
+            if (names.contains(d.name)) {
+              return null;
+            }
+          }
+          if (facts.cu == null) {
             return null;
           }
-          J.CompilationUnit cu = c.firstEnclosing(J.CompilationUnit.class);
-          if (cu == null) {
-            return null;
-          }
-          if (patternBindingNames(cu).contains(d.name)) {
+          if (facts.patternBindingNames().contains(d.name)) {
             return null;
           }
           // A local must be definitely assigned; an initializer (or being a parameter) proves it.
           if (!d.field && !d.hasInitializerOrIsParam) {
             return null;
           }
-          if (!d.field && d.captured && !d.finalModifier && isReassigned(cu, d.name)) {
+          if (!d.field
+              && d.captured
+              && !d.finalModifier
+              && facts.reassignedNames().contains(d.name)) {
             return null;
           }
           return d.ident;
         }
-        for (Decl d : level) {
-          shadowed.add(d.name);
+        if (!level.isEmpty()) {
+          Set<String> names = new HashSet<String>();
+          for (Decl d : level) {
+            names.add(d.name);
+          }
+          shadowed.add(names);
+        }
+        if (classNames != null) {
+          shadowed.add(classNames);
         }
       }
       if (crossesClass || crossesLambda) {
@@ -527,76 +719,6 @@ final class ClientBindingProof {
 
   private static boolean isClient(JavaType type) {
     return type != null && TypeUtils.isAssignableTo(CLIENT_TYPE, type);
-  }
-
-  /** Names bound by instanceof patterns and switch case labels anywhere in the file. */
-  private static Set<String> patternBindingNames(J.CompilationUnit cu) {
-    final Set<String> names = new HashSet<String>();
-    new JavaIsoVisitor<Set<String>>() {
-      @Override
-      public J.InstanceOf visitInstanceOf(J.InstanceOf instanceOf, Set<String> acc) {
-        if (instanceOf.getPattern() != null) {
-          collectIdentifiers(instanceOf.getPattern(), acc);
-        }
-        return super.visitInstanceOf(instanceOf, acc);
-      }
-
-      @Override
-      public J.Case visitCase(J.Case c, Set<String> acc) {
-        for (J label : c.getCaseLabels()) {
-          if (!(label instanceof J.Literal)) {
-            collectIdentifiers(label, acc);
-          }
-        }
-        return super.visitCase(c, acc);
-      }
-    }.visit(cu, names);
-    return names;
-  }
-
-  private static void collectIdentifiers(J tree, Set<String> acc) {
-    new JavaIsoVisitor<Set<String>>() {
-      @Override
-      public J.Identifier visitIdentifier(J.Identifier identifier, Set<String> names) {
-        names.add(identifier.getSimpleName());
-        return identifier;
-      }
-    }.visit(tree, acc);
-  }
-
-  /** Conservative: any assignment, compound assignment, ++ or -- to this name anywhere. */
-  private static boolean isReassigned(J.CompilationUnit cu, String name) {
-    final boolean[] found = {false};
-    new JavaIsoVisitor<Integer>() {
-      private boolean isName(Expression e) {
-        return e instanceof J.Identifier && ((J.Identifier) e).getSimpleName().equals(name);
-      }
-
-      @Override
-      public J.Assignment visitAssignment(J.Assignment a, Integer p) {
-        if (isName(a.getVariable())) {
-          found[0] = true;
-        }
-        return super.visitAssignment(a, p);
-      }
-
-      @Override
-      public J.AssignmentOperation visitAssignmentOperation(J.AssignmentOperation a, Integer p) {
-        if (isName(a.getVariable())) {
-          found[0] = true;
-        }
-        return super.visitAssignmentOperation(a, p);
-      }
-
-      @Override
-      public J.Unary visitUnary(J.Unary u, Integer p) {
-        if (isName(u.getExpression()) && u.getOperator().isModifying()) {
-          found[0] = true;
-        }
-        return super.visitUnary(u, p);
-      }
-    }.visit(cu, 0);
-    return found[0];
   }
 
   /** A copy of a declaration's name, safe to place into another tree. */
