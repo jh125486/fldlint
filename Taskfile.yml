@@ -430,7 +430,7 @@ tasks:
         esac
 
   ci:classify:test:
-    desc: Table test for the CI change classifier
+    desc: Test the CI change classifier with path lists and Git base refs
     cmds:
       - |
         set -eu
@@ -513,9 +513,44 @@ tasks:
         check "non-ASCII unknown path"  'données/a.bin\n'                                  "true true true true false"
 
         exit "$fail"
+      - |
+        set -eu
+        work=$(mktemp -d)
+        trap 'rm -rf "$work"' EXIT
+
+        # Keep Git hooks, signing and worktree settings out of the fixture.
+        git_local_env=$(git rev-parse --local-env-vars)
+        unset $git_local_env
+        export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+        export GIT_AUTHOR_NAME='Classifier Test' GIT_AUTHOR_EMAIL=classifier@example.invalid
+        export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
+        git init -q --template= "$work"
+        cp Taskfile.yml "$work/Taskfile.yml"
+        mkdir "$work/go" "$work/js"
+        printf '%s\n' 'rename fixture' > "$work/go/flag.go"
+        git -C "$work" add -- go/flag.go
+        git -C "$work" commit -qm 'Add fixture'
+        git -C "$work" mv -- go/flag.go js/flag.ts
+        git -C "$work" commit -qm 'Move fixture across languages'
+
+        task --dir "$work" ci:classify -- HEAD^1 > "$work/actual"
+        printf '%s\n' go=true js=true java=false shared=true workflows=false > "$work/expected"
+        diff -u "$work/expected" "$work/actual"
+        echo "ok   Git base ref counts both paths of a rename"
+
+        if task --dir "$work" ci:classify -- missing-base > "$work/actual" 2>/dev/null; then
+          echo "FAIL invalid base ref succeeded" >&2
+          exit 1
+        fi
+        if [ -s "$work/actual" ]; then
+          echo "FAIL invalid base ref emitted output" >&2
+          cat "$work/actual" >&2
+          exit 1
+        fi
+        echo "ok   invalid base ref fails without output"
 
   workflows:test:
-    desc: Table test for the CI change classifier, plus release-pipeline guards (heredoc syntax, config shape, prepare script, Release Please versions) and the Dependabot verifiers
+    desc: CI change classifier tests, release-pipeline guards (heredoc syntax, config shape, prepare script, Release Please versions) and the Dependabot verifiers
     cmds:
       - task: ci:classify:test
       - node --test .github/scripts/release-config.test.mjs
