@@ -85,7 +85,6 @@ review the diff.
 
 | Issue | Behaviour | Where it is recorded |
 |-------|-----------|----------------------|
-| #100 | Java inserts LF-terminated lines into a CRLF file (mixed endings) | `e2e/java/edge/expected/fixed.tree/src/main/java/e2e/edge/Crlf.java` |
 | #101 | JS does not report a client imported from another file or package | `e2e/js/mixed/expected/eslint.txt` (no finding for `beta.ts` and `local.ts`) |
 
 ### Documented limitation: files with a BOM or CR get no fix (Go)
