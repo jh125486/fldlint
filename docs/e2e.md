@@ -50,7 +50,7 @@ turns on `go`, and any other file under `e2e/` turns on both `js` and `java`.
 | Go | `mixed-vet-fix`, `mixed-go-fix` | The same rewrite through `go vet -fix` and `go fix`, compiling, idempotent |
 | Go | `mixed-fingerprints` | Two runs give identical SARIF; an edit to unrelated lines moves positions but not fingerprints; the shared baseline marks every result `unchanged` |
 | Go | `broken-build`, `syntax-error`, `invalid-utf8` | A package that does not compile or parse before the run: the error is reported, the other package is still fixed, the broken file is untouched and the build is no worse |
-| Go | `encoding` | BOM, CRLF, a very long line with non-ASCII text before the call |
+| Go | `encoding` | BOM, CRLF, a very long line with non-ASCII text before the call. The BOM and CRLF files are reported `[no-fix: encoding]` and left byte-identical (a documented limitation, see below); the long-line file is fixed |
 | Go | `symlinks` | A symlinked file in a package and a symlinked directory |
 | JS | `mixed` | An npm workspace with TypeScript project references; `eslint` (exit 0), `--max-warnings 0` (exit 1), `--fix-dry-run`, `--fix`, `--fix` again; clients created in another file or package |
 | JS | `mixed-codemod` | The same rewrite through `npx codemod`, then again with nothing to change |
@@ -85,9 +85,18 @@ review the diff.
 
 | Issue | Behaviour | Where it is recorded |
 |-------|-----------|----------------------|
-| #98 | Go `-fix` drops a UTF-8 BOM and rewrites CRLF as LF | `e2e/go/encoding/expected/fixed.tree/bom/bom.go`, `.../crlf/crlf.go` |
 | #99 | JS and Java replace an invalid UTF-8 byte with U+FFFD in the fixed file | `e2e/js/edge/expected/fixed.tree/src/latin1.ts`, `e2e/java/unbuildable/expected/fixed.tree/src/main/java/e2e/edge/Latin1.java` and `e2e/java/unbuildable/expected/dry-run.patch` |
 | #101 | JS does not report a client imported from another file or package | `e2e/js/mixed/expected/eslint.txt` (no finding for `beta.ts` and `local.ts`) |
+
+### Documented limitation: files with a BOM or CR get no fix (Go)
+
+The x/tools fix driver behind `fldlint -fix`, `go vet -fix` and `go fix`
+gofmts the whole file after applying the edits
+([`driverutil.ApplyFixes`](https://github.com/golang/tools/blob/v0.53.0/internal/analysis/driverutil/fix.go)),
+which drops a UTF-8 BOM and rewrites every line ending as LF. A fix would then
+change lines it did not rewrite, so the Go analyzer reports a finding in such a
+file with `[no-fix: encoding]` and offers no fix. JS and Java have no such
+step. Recorded in `e2e/go/encoding/expected/`.
 
 ## Scenario format
 

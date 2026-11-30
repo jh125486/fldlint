@@ -70,7 +70,7 @@ type diag struct {
 
 var (
 	posnRE   = regexp.MustCompile(`^(.*):(\d+):(\d+)$`)
-	suffixRE = regexp.MustCompile(`(?s)^(.*) \[(?:skip: ([a-z0-9-]+)|(no-fix: comment))\]$`)
+	suffixRE = regexp.MustCompile(`(?s)^(.*) \[(?:skip: ([a-z0-9-]+)|no-fix: (comment|encoding))\]$`)
 )
 
 // Output structs; field order is the emitted key order.
@@ -400,9 +400,7 @@ func build(d diag, root string, o Options, rules map[string]spec.Rule, cache map
 	msg, skip, noFix := d.Message, "", ""
 	if m := suffixRE.FindStringSubmatch(d.Message); m != nil {
 		msg, skip = m[1], m[2]
-		if m[3] != "" {
-			noFix = "comment"
-		}
+		noFix = m[3]
 	}
 	p := &pending{
 		path: fingerprint.NormalizePath(filepath.ToSlash(rel)),

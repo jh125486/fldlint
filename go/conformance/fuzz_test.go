@@ -302,8 +302,8 @@ var plannerSeeds = []plannerSeed{
 
 // FuzzPlanner is the planner/analyzer property fuzzer (issue #21, part 1).
 func FuzzPlanner(f *testing.F) {
-	// The initial corpus is testdata/fuzz/FuzzPlanner (kept small: every
-	// input costs several package loads); TestPlannerSeeds holds the full
+	// The initial corpus is testdata/fuzz/FuzzPlanner (small; each input is
+	// type-checked against a shared stub universe); TestPlannerSeeds holds the full
 	// seed table with expected outcomes.
 	f.Fuzz(func(t *testing.T, recv, key, ctx, bind, shadow, method, flags uint8, keyLit string) {
 		t.Parallel()
