@@ -14,7 +14,6 @@ import (
 	"runtime"
 	"strconv"
 	"sync"
-	"testing"
 
 	"golang.org/x/tools/go/packages"
 )
@@ -35,60 +34,43 @@ type universe struct {
 	err   error
 }
 
-var (
-	universes sync.Map // extra dir ("" for none) -> *universe
-
-	rootsMu sync.Mutex
-	roots   []string // temp GOPATH roots to remove when the binary exits
-)
-
-func TestMain(m *testing.M) {
-	code := m.Run()
-	rootsMu.Lock()
-	for _, r := range roots {
-		_ = os.RemoveAll(r)
-	}
-	rootsMu.Unlock()
-	os.Exit(code)
-}
+var universes sync.Map // extra dir ("" for none) -> *universe
 
 // universeFor returns the shared universe for a case's extra directory ("" when
-// it has none), loading it on first use.
+// it has none), loading it on first use. The standard library is loaded once
+// per distinct extra directory (two cases today), not once per input.
 func universeFor(extra string) (*universe, error) {
 	v, _ := universes.LoadOrStore(extra, &universe{extra: extra})
 	u := v.(*universe)
-	u.once.Do(u.load)
+	u.once.Do(func() { u.pkgs, u.err = loadUniverse(sdkStubs, extra) })
 	return u, u.err
 }
 
-func (u *universe) load() {
+// loadUniverse type-checks the stubs under stubs, the standard library and the
+// helper packages under extra (when not empty). Any package that fails to
+// type-check is an error: a broken stub must fail the harness, not pass quietly.
+func loadUniverse(stubs, extra string) (map[string]*packages.Package, error) {
 	root, err := os.MkdirTemp("", "fldlint-universe-")
 	if err != nil {
-		u.err = err
-		return
+		return nil, err
 	}
-	rootsMu.Lock()
-	roots = append(roots, root)
-	rootsMu.Unlock()
-	stubs, err := filepath.Abs(sdkStubs)
+	// Nothing reads the GOPATH tree once packages.Load has returned.
+	defer func() { _ = os.RemoveAll(root) }()
+	stubs, err = filepath.Abs(stubs)
 	if err != nil {
-		u.err = err
-		return
+		return nil, err
 	}
 	if err := copyTree(stubs, filepath.Join(root, "src", "github.com")); err != nil {
-		u.err = err
-		return
+		return nil, err
 	}
 	patterns := []string{"std", "github.com/..."}
-	if u.extra != "" {
-		if err := copyTree(u.extra, filepath.Join(root, "src")); err != nil {
-			u.err = err
-			return
+	if extra != "" {
+		if err := copyTree(extra, filepath.Join(root, "src")); err != nil {
+			return nil, err
 		}
-		entries, err := os.ReadDir(u.extra)
+		entries, err := os.ReadDir(extra)
 		if err != nil {
-			u.err = err
-			return
+			return nil, err
 		}
 		for _, e := range entries {
 			if e.IsDir() {
@@ -104,11 +86,20 @@ func (u *universe) load() {
 	}
 	pkgs, err := packages.Load(cfg, patterns...)
 	if err != nil {
-		u.err = err
-		return
+		return nil, err
 	}
-	u.pkgs = map[string]*packages.Package{}
-	packages.Visit(pkgs, nil, func(p *packages.Package) { u.pkgs[p.PkgPath] = p })
+	all := map[string]*packages.Package{}
+	var errs []error
+	packages.Visit(pkgs, nil, func(p *packages.Package) {
+		all[p.PkgPath] = p
+		for _, e := range p.Errors {
+			errs = append(errs, fmt.Errorf("%s: %w", p.PkgPath, e))
+		}
+	})
+	if len(errs) > 0 {
+		return nil, fmt.Errorf("the stub universe does not type-check: %w", errors.Join(errs...))
+	}
+	return all, nil
 }
 
 // copyTree copies the files under src into dst, creating directories.
@@ -202,5 +193,6 @@ func (u *universe) check(path, file string) (*packages.Package, error) {
 		},
 	}
 	pkg.Types, _ = conf.Check(path, fset, pkg.Syntax, pkg.TypesInfo)
+	pkg.IllTyped = len(pkg.Errors) > 0
 	return pkg, nil
 }
