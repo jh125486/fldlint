@@ -5,3 +5,6 @@ spec/probes/yaml/*.yaml -text
 # Generated canonical JSON; keep LF so the drift check is byte-exact.
 spec/generated/spec.json text eol=lf
 go/internal/spec/testdata/spec.json text eol=lf
+
+# End-to-end projects are byte-exact (BOM, CRLF, invalid UTF-8, symlinks); never normalise them.
+e2e/** -text

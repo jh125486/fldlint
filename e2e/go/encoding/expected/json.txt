@@ -1,0 +1,110 @@
+$ fldlint -json ./...
+exit: 0
+--- stdout
+{
+	"example.com/encoding/bom": {
+		"fldlint": [
+			{
+				"category": "bool-variation",
+				"posn": "<tmp>/project/bom/bom.go:15:11",
+				"end": "<tmp>/project/bom/bom.go:15:70",
+				"message": "Migrate boolean flag \"bom-flag\" to OpenFeature",
+				"suggested_fixes": [
+					{
+						"message": "Migrate boolean flag \"bom-flag\" to OpenFeature",
+						"edits": [
+							{
+								"filename": "<tmp>/project/bom/bom.go",
+								"start": 24,
+								"end": 24,
+								"new": "\n\t\"context\"\n"
+							},
+							{
+								"filename": "<tmp>/project/bom/bom.go",
+								"start": 25,
+								"end": 79,
+								"new": ""
+							},
+							{
+								"filename": "<tmp>/project/bom/bom.go",
+								"start": 314,
+								"end": 373,
+								"new": "client.BooleanValue(context.TODO(), \"bom-flag\", false, openfeature.NewEvaluationContext(userKey, nil))"
+							}
+						]
+					}
+				]
+			}
+		]
+	},
+	"example.com/encoding/crlf": {
+		"fldlint": [
+			{
+				"category": "bool-variation",
+				"posn": "<tmp>/project/crlf/crlf.go:15:11",
+				"end": "<tmp>/project/crlf/crlf.go:15:71",
+				"message": "Migrate boolean flag \"crlf-flag\" to OpenFeature",
+				"suggested_fixes": [
+					{
+						"message": "Migrate boolean flag \"crlf-flag\" to OpenFeature",
+						"edits": [
+							{
+								"filename": "<tmp>/project/crlf/crlf.go",
+								"start": 24,
+								"end": 24,
+								"new": "\r\n\t\"context\"\r\n"
+							},
+							{
+								"filename": "<tmp>/project/crlf/crlf.go",
+								"start": 26,
+								"end": 81,
+								"new": ""
+							},
+							{
+								"filename": "<tmp>/project/crlf/crlf.go",
+								"start": 327,
+								"end": 387,
+								"new": "client.BooleanValue(context.TODO(), \"crlf-flag\", false, openfeature.NewEvaluationContext(userKey, nil))"
+							}
+						]
+					}
+				]
+			}
+		]
+	},
+	"example.com/encoding/longline": {
+		"fldlint": [
+			{
+				"category": "bool-variation",
+				"posn": "<tmp>/project/longline/longline.go:17:677",
+				"end": "<tmp>/project/longline/longline.go:17:741",
+				"message": "Migrate boolean flag \"longline-flag\" to OpenFeature",
+				"suggested_fixes": [
+					{
+						"message": "Migrate boolean flag \"longline-flag\" to OpenFeature",
+						"edits": [
+							{
+								"filename": "<tmp>/project/longline/longline.go",
+								"start": 26,
+								"end": 26,
+								"new": "\n\t\"context\"\n"
+							},
+							{
+								"filename": "<tmp>/project/longline/longline.go",
+								"start": 27,
+								"end": 81,
+								"new": ""
+							},
+							{
+								"filename": "<tmp>/project/longline/longline.go",
+								"start": 1051,
+								"end": 1115,
+								"new": "client.BooleanValue(context.TODO(), \"longline-flag\", false, openfeature.NewEvaluationContext(userKey, nil))"
+							}
+						]
+					}
+				]
+			}
+		]
+	}
+}

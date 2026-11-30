@@ -1,0 +1,6 @@
+{
+  "name": "e2e-mixed",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*"]
+}

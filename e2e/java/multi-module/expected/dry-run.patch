@@ -1,0 +1,97 @@
+diff --git a/app/src/main/java/e2e/app/Beta.java b/app/src/main/java/e2e/app/Beta.java
+--- a/app/src/main/java/e2e/app/Beta.java
++++ b/app/src/main/java/e2e/app/Beta.java
+@@ -1,7 +1,7 @@ org.openrewrite.config.CompositeRecipe
+ package e2e.app;
+ 
+-import com.launchdarkly.sdk.LDContext;
+ import dev.openfeature.sdk.Client;
++import dev.openfeature.sdk.ImmutableContext;
+ import dev.openfeature.sdk.OpenFeatureAPI;
+ import e2e.lib.Clients;
+ 
+@@ -10,6 +10,6 @@
+ 
+     /** The LaunchDarkly client comes from the lib module. */
+     public boolean betaEnabled(String userKey) {
+-        return Clients.LD.boolVariation("beta-ui", LDContext.create(userKey), false);
++        return client.getBooleanValue("beta-ui", false, new ImmutableContext(userKey)).booleanValue();
+     }
+ }
+
+diff --git a/app/src/main/java/e2e/app/Skips.java b/app/src/main/java/e2e/app/Skips.java
+--- a/app/src/main/java/e2e/app/Skips.java
++++ b/app/src/main/java/e2e/app/Skips.java
+@@ -9,14 +9,14 @@ org.openrewrite.config.CompositeRecipe
+     private final Client client = OpenFeatureAPI.getInstance().getClient("skips");
+ 
+     public boolean first(LDClient ld, String flagKey, String userKey) {
+-        return ld.boolVariation(flagKey, LDContext.create(userKey), false);
++        return /*~~(Flag key is not a static string [skip: dynamic-key])~~>*/ld.boolVariation(flagKey, LDContext.create(userKey), false);
+     }
+ 
+     public boolean second(LDClient ld, String flagKey, String userKey) {
+-        return ld.boolVariation(flagKey, LDContext.create(userKey), false);
++        return /*~~(Flag key is not a static string [skip: dynamic-key])~~>*/ld.boolVariation(flagKey, LDContext.create(userKey), false);
+     }
+ 
+     public Object detail(LDClient ld, String userKey) {
+-        return ld.boolVariationDetail("detail-flag", LDContext.create(userKey), false);
++        return /*~~(Detail call; reason/variation metadata has no 1:1 rewrite [skip: detail])~~>*/ld.boolVariationDetail("detail-flag", LDContext.create(userKey), false);
+     }
+ }
+
+diff --git a/app/src/main/java/e2e/app/aliased/Checkout.java b/app/src/main/java/e2e/app/aliased/Checkout.java
+--- a/app/src/main/java/e2e/app/aliased/Checkout.java
++++ b/app/src/main/java/e2e/app/aliased/Checkout.java
+@@ -1,14 +1,13 @@ org.openrewrite.config.CompositeRecipe
+ package e2e.app.aliased;
+ 
+-import static com.launchdarkly.sdk.LDContext.create;
+-
+ import dev.openfeature.sdk.Client;
++import dev.openfeature.sdk.ImmutableContext;
+ import dev.openfeature.sdk.OpenFeatureAPI;
+ 
+ public class Checkout {
+     private final Client client = OpenFeatureAPI.getInstance().getClient("checkout");
+ 
+     public boolean checkoutEnabled(com.launchdarkly.sdk.server.LDClient ldClient, String userKey) {
+-        return ldClient.boolVariation("new-checkout", create(userKey), false);
++        return client.getBooleanValue("new-checkout", false, new ImmutableContext(userKey)).booleanValue();
+     }
+ }
+
+diff --git a/app/src/main/java/e2e/app/cafe/Checkout.java b/app/src/main/java/e2e/app/cafe/Checkout.java
+--- a/app/src/main/java/e2e/app/cafe/Checkout.java
++++ b/app/src/main/java/e2e/app/cafe/Checkout.java
+@@ -1,15 +1,15 @@ org.openrewrite.config.CompositeRecipe
+ package e2e.app.cafe;
+ 
+-import com.launchdarkly.sdk.LDContext;
+ import com.launchdarkly.sdk.server.LDClient;
+ import dev.openfeature.sdk.Client;
++import dev.openfeature.sdk.ImmutableContext;
+ import dev.openfeature.sdk.OpenFeatureAPI;
+ 
+ public class Checkout {
+     private final Client client = OpenFeatureAPI.getInstance().getClient("checkout");
+ 
+     public boolean checkoutEnabled(LDClient ldClient, String userKey) {
+-        /* ü 😀 */ boolean on = ldClient.boolVariation("new-checkout", LDContext.create(userKey), false);
++        /* ü 😀 */ boolean on = client.getBooleanValue("new-checkout", false, new ImmutableContext(userKey)).booleanValue();
+         return on;
+     }
+ }
+
+diff --git a/app/src/main/java/e2e/app/dynamickey/Checkout.java b/app/src/main/java/e2e/app/dynamickey/Checkout.java
+--- a/app/src/main/java/e2e/app/dynamickey/Checkout.java
++++ b/app/src/main/java/e2e/app/dynamickey/Checkout.java
+@@ -9,6 +9,6 @@ org.openrewrite.config.CompositeRecipe
+     private final Client client = OpenFeatureAPI.getInstance().getClient("checkout");
+ 
+     public boolean enabled(LDClient ldClient, String flagKey, String userKey) {
+-        return ldClient.boolVariation(flagKey, LDContext.create(userKey), false);
++        return /*~~(Flag key is not a static string [skip: dynamic-key])~~>*/ldClient.boolVariation(flagKey, LDContext.create(userKey), false);
+     }
+ }

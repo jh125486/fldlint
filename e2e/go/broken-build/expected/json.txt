@@ -1,0 +1,49 @@
+$ fldlint -json ./...
+exit: 1
+--- stdout
+{
+	"example.com/broken-build/broken": {
+		"fldlint": {
+			"error": "analysis skipped due to errors in package"
+		}
+	},
+	"example.com/broken-build/good": {
+		"fldlint": [
+			{
+				"category": "bool-variation",
+				"posn": "<tmp>/project/good/good.go:15:11",
+				"end": "<tmp>/project/good/good.go:15:71",
+				"message": "Migrate boolean flag \"good-flag\" to OpenFeature",
+				"suggested_fixes": [
+					{
+						"message": "Migrate boolean flag \"good-flag\" to OpenFeature",
+						"edits": [
+							{
+								"filename": "<tmp>/project/good/good.go",
+								"start": 22,
+								"end": 22,
+								"new": "\n\t\"context\"\n"
+							},
+							{
+								"filename": "<tmp>/project/good/good.go",
+								"start": 23,
+								"end": 77,
+								"new": ""
+							},
+							{
+								"filename": "<tmp>/project/good/good.go",
+								"start": 313,
+								"end": 373,
+								"new": "client.BooleanValue(context.TODO(), \"good-flag\", false, openfeature.NewEvaluationContext(userKey, nil))"
+							}
+						]
+					}
+				]
+			}
+		]
+	}
+}
+--- stderr
+-: # example.com/broken-build/broken
+broken/broken.go:20:29: undefined: undefinedSymbol
+<tmp>/project/broken/broken.go:20:29: undefined: undefinedSymbol

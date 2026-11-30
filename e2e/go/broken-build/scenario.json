@@ -1,0 +1,71 @@
+{
+  "description": "One package does not compile before the run. The tools report the load error, still process the other package, and do not make the broken package worse. fldlint-sarif refuses the JSON that carries the analysis error.",
+  "steps": [
+    {
+      "name": "build-before",
+      "run": [
+        "go",
+        "build",
+        "./..."
+      ],
+      "exit": 1
+    },
+    {
+      "name": "report",
+      "run": [
+        "fldlint",
+        "./..."
+      ],
+      "exit": 1
+    },
+    {
+      "name": "json",
+      "run": [
+        "fldlint",
+        "-json",
+        "./..."
+      ],
+      "exit": 1
+    },
+    {
+      "name": "sarif",
+      "run": [
+        "fldlint-sarif",
+        "-root",
+        "."
+      ],
+      "stdinFrom": "json",
+      "exit": 1
+    },
+    {
+      "name": "fix",
+      "run": [
+        "fldlint",
+        "-fix",
+        "./..."
+      ],
+      "exit": 1,
+      "tree": "fixed"
+    },
+    {
+      "name": "build-after",
+      "run": [
+        "go",
+        "build",
+        "./..."
+      ],
+      "exit": 1,
+      "sameOutputAs": "build-before"
+    },
+    {
+      "name": "fix-again",
+      "run": [
+        "fldlint",
+        "-fix",
+        "./..."
+      ],
+      "exit": 1,
+      "tree": "fixed"
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "description": "go vet -vettool -fix on the mixed project: the same rewrite as fldlint -fix, still compiling, and idempotent.",
+  "projectFrom": "mixed",
+  "steps": [
+    {
+      "name": "vet-fix",
+      "run": [
+        "go",
+        "vet",
+        "-vettool={fldlint-fix}",
+        "-fix",
+        "./..."
+      ],
+      "exit": 0,
+      "sortLines": true,
+      "tree": "mixed:fixed"
+    },
+    {
+      "name": "build",
+      "run": [
+        "go",
+        "build",
+        "./..."
+      ],
+      "exit": 0
+    },
+    {
+      "name": "vet-fix-again",
+      "run": [
+        "go",
+        "vet",
+        "-vettool={fldlint-fix}",
+        "-fix",
+        "./..."
+      ],
+      "exit": 0,
+      "sortLines": true,
+      "tree": "mixed:fixed"
+    }
+  ]
+}

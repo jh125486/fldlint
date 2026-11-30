@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "fingerprints": [
+    "0caa430a85c3ff54eac4b3d87af5b34c",
+    "39386fb369049d7bc4ab0d97794e26b2",
+    "6e14741a3b58871a53ee6bf9caee5ca7",
+    "9eee98edd3e1770c9d560d322d3023db",
+    "edc041cc83388245e3a330af35840eaa"
+  ]
+}

@@ -1,0 +1,61 @@
+{
+  "description": "A file with a syntax error: the parse error is reported, the other package is still processed and fixed, and the broken file is untouched.",
+  "steps": [
+    {
+      "name": "build-before",
+      "run": [
+        "go",
+        "build",
+        "./..."
+      ],
+      "exit": 1
+    },
+    {
+      "name": "report",
+      "run": [
+        "fldlint",
+        "./..."
+      ],
+      "exit": 1
+    },
+    {
+      "name": "json",
+      "run": [
+        "fldlint",
+        "-json",
+        "./..."
+      ],
+      "exit": 1
+    },
+    {
+      "name": "sarif",
+      "run": [
+        "fldlint-sarif",
+        "-root",
+        "."
+      ],
+      "stdinFrom": "json",
+      "exit": 1
+    },
+    {
+      "name": "fix",
+      "run": [
+        "fldlint",
+        "-fix",
+        "./..."
+      ],
+      "exit": 1,
+      "tree": "fixed"
+    },
+    {
+      "name": "build-after",
+      "run": [
+        "go",
+        "build",
+        "./..."
+      ],
+      "exit": 1,
+      "sameOutputAs": "build-before"
+    }
+  ]
+}

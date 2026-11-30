@@ -1,0 +1,5 @@
+{
+  "name": "e2e-edge",
+  "private": true,
+  "type": "module"
+}

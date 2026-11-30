@@ -1,0 +1,9 @@
+$ eslint --fix .
+exit: 1
+--- stdout
+
+<tmp>/project/src/syntax.ts
+  12:0  error  Parsing error: '}' expected
+
+✖ 1 problem (1 error, 0 warnings)
+

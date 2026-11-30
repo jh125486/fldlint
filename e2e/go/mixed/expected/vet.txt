@@ -1,0 +1,8 @@
+$ go vet -vettool={fldlint-fix} ./...
+exit: 1
+--- stderr
+app/handlers.go:12:11: Migrate boolean flag "beta-ui" to OpenFeature
+app/handlers.go:18:11: Flag key is not a static string [skip: dynamic-key]
+cafe/cafe.go:20:35: Migrate boolean flag "cafe-menu" to OpenFeature
+darkmode/darkmode.go:21:11: Migrate boolean flag "dark-mode" to OpenFeature
+feature/feature.go:14:11: Flag key is not a static string [skip: dynamic-key]

@@ -1,0 +1,11 @@
+$ fldlint ./...
+exit: 1
+--- stderr
+-: # example.com/syntax-error/syntax
+syntax/syntax.go:19:14: syntax error: unexpected {, expected )
+<tmp>/project/syntax/syntax.go:19:14: expected ')', found '{'
+<tmp>/project/syntax/syntax.go:19:16: expected ')', found 'EOF'
+<tmp>/project/syntax/syntax.go:19:16: expected ';', found 'EOF'
+<tmp>/project/syntax/syntax.go:19:16: missing ',' in parameter list
+fldlint: analysis skipped due to errors in package
+<tmp>/project/good/good.go:15:11: Migrate boolean flag "good-flag" to OpenFeature

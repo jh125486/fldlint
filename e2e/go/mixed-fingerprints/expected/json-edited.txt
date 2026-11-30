@@ -1,0 +1,126 @@
+$ fldlint -json ./...
+exit: 0
+--- stdout
+{
+	"example.com/mixed/app": {
+		"fldlint": [
+			{
+				"category": "bool-variation",
+				"posn": "<tmp>/project/app/handlers.go:12:11",
+				"end": "<tmp>/project/app/handlers.go:12:77",
+				"message": "Migrate boolean flag \"beta-ui\" to OpenFeature",
+				"suggested_fixes": [
+					{
+						"message": "Migrate boolean flag \"beta-ui\" to OpenFeature",
+						"edits": [
+							{
+								"filename": "<tmp>/project/app/handlers.go",
+								"start": 21,
+								"end": 21,
+								"new": "\n\t\"context\"\n"
+							},
+							{
+								"filename": "<tmp>/project/app/handlers.go",
+								"start": 76,
+								"end": 76,
+								"new": "\t\"github.com/open-feature/go-sdk/openfeature\"\n"
+							},
+							{
+								"filename": "<tmp>/project/app/handlers.go",
+								"start": 294,
+								"end": 360,
+								"new": "client.BooleanValue(context.TODO(), \"beta-ui\", false, openfeature.NewEvaluationContext(userKey, nil))"
+							}
+						]
+					}
+				]
+			},
+			{
+				"category": "bool-variation",
+				"posn": "<tmp>/project/app/handlers.go:18:11",
+				"end": "<tmp>/project/app/handlers.go:18:84",
+				"message": "Flag key is not a static string [skip: dynamic-key]"
+			}
+		]
+	},
+	"example.com/mixed/cafe": {
+		"fldlint": [
+			{
+				"category": "bool-variation",
+				"posn": "<tmp>/project/cafe/cafe.go:20:35",
+				"end": "<tmp>/project/cafe/cafe.go:20:100",
+				"message": "Migrate boolean flag \"cafe-menu\" to OpenFeature",
+				"suggested_fixes": [
+					{
+						"message": "Migrate boolean flag \"cafe-menu\" to OpenFeature",
+						"edits": [
+							{
+								"filename": "<tmp>/project/cafe/cafe.go",
+								"start": 23,
+								"end": 23,
+								"new": "\t\"context\"\n"
+							},
+							{
+								"filename": "<tmp>/project/cafe/cafe.go",
+								"start": 39,
+								"end": 93,
+								"new": ""
+							},
+							{
+								"filename": "<tmp>/project/cafe/cafe.go",
+								"start": 410,
+								"end": 475,
+								"new": "client.BooleanValue(context.TODO(), \"cafe-menu\", false, openfeature.NewEvaluationContext(\"user\", nil))"
+							}
+						]
+					}
+				]
+			}
+		]
+	},
+	"example.com/mixed/darkmode": {
+		"fldlint": [
+			{
+				"category": "bool-variation",
+				"posn": "<tmp>/project/darkmode/darkmode.go:23:11",
+				"end": "<tmp>/project/darkmode/darkmode.go:23:76",
+				"message": "Migrate boolean flag \"dark-mode\" to OpenFeature",
+				"suggested_fixes": [
+					{
+						"message": "Migrate boolean flag \"dark-mode\" to OpenFeature",
+						"edits": [
+							{
+								"filename": "<tmp>/project/darkmode/darkmode.go",
+								"start": 77,
+								"end": 77,
+								"new": "\t\"context\"\n"
+							},
+							{
+								"filename": "<tmp>/project/darkmode/darkmode.go",
+								"start": 93,
+								"end": 147,
+								"new": ""
+							},
+							{
+								"filename": "<tmp>/project/darkmode/darkmode.go",
+								"start": 472,
+								"end": 537,
+								"new": "client.BooleanValue(context.TODO(), \"dark-mode\", false, openfeature.NewEvaluationContext(\"user\", nil))"
+							}
+						]
+					}
+				]
+			}
+		]
+	},
+	"example.com/mixed/feature": {
+		"fldlint": [
+			{
+				"category": "bool-variation",
+				"posn": "<tmp>/project/feature/feature.go:14:11",
+				"end": "<tmp>/project/feature/feature.go:14:83",
+				"message": "Flag key is not a static string [skip: dynamic-key]"
+			}
+		]
+	}
+}

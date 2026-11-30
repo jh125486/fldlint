@@ -1,0 +1,151 @@
+{
+  "description": "Several packages and files: rewritable calls (same-file client, cross-file OpenFeature client, cross-package LaunchDarkly client), skips, a non-ASCII prefix, and a package with no LaunchDarkly usage. Runs fldlint, -json, fldlint-sarif, go vet -vettool, go fix -diff, -fix -diff, -fix, go build, and the fixer again.",
+  "steps": [
+    {
+      "name": "report",
+      "run": [
+        "fldlint",
+        "./..."
+      ],
+      "exit": 3
+    },
+    {
+      "name": "json",
+      "run": [
+        "fldlint",
+        "-json",
+        "./..."
+      ],
+      "exit": 0
+    },
+    {
+      "name": "sarif",
+      "run": [
+        "fldlint-sarif",
+        "-root",
+        "."
+      ],
+      "stdinFrom": "json",
+      "exit": 0
+    },
+    {
+      "name": "vet",
+      "run": [
+        "go",
+        "vet",
+        "-vettool={fldlint-fix}",
+        "./..."
+      ],
+      "exit": 1,
+      "sortLines": true
+    },
+    {
+      "name": "vet-json",
+      "run": [
+        "go",
+        "vet",
+        "-vettool={fldlint-fix}",
+        "-json",
+        "./..."
+      ],
+      "exit": 0,
+      "noRecord": true
+    },
+    {
+      "name": "sarif-from-vet",
+      "run": [
+        "fldlint-sarif",
+        "-root",
+        "."
+      ],
+      "stdinFrom": "vet-json",
+      "exit": 0,
+      "stdinStream": "both"
+    },
+    {
+      "name": "fix-diff",
+      "run": [
+        "fldlint",
+        "-fix",
+        "-diff",
+        "./..."
+      ],
+      "exit": 0,
+      "tree": "unchanged"
+    },
+    {
+      "name": "go-fix-diff",
+      "run": [
+        "go",
+        "fix",
+        "-diff",
+        "-fixtool={fldlint-fix}",
+        "./..."
+      ],
+      "anyExit": [
+        0,
+        1
+      ],
+      "noRecord": true,
+      "contains": [
+        "BooleanValue"
+      ],
+      "tree": "unchanged"
+    },
+    {
+      "name": "build-before",
+      "run": [
+        "go",
+        "build",
+        "./..."
+      ],
+      "exit": 0
+    },
+    {
+      "name": "fix",
+      "run": [
+        "fldlint",
+        "-fix",
+        "./..."
+      ],
+      "exit": 0,
+      "tree": "fixed"
+    },
+    {
+      "name": "build-after",
+      "run": [
+        "go",
+        "build",
+        "./..."
+      ],
+      "exit": 0
+    },
+    {
+      "name": "vet-after",
+      "run": [
+        "go",
+        "vet",
+        "./..."
+      ],
+      "exit": 0
+    },
+    {
+      "name": "fix-again",
+      "run": [
+        "fldlint",
+        "-fix",
+        "./..."
+      ],
+      "exit": 0,
+      "tree": "fixed"
+    },
+    {
+      "name": "report-after",
+      "run": [
+        "fldlint",
+        "./..."
+      ],
+      "exit": 3
+    }
+  ]
+}

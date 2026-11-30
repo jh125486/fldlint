@@ -1,0 +1,11 @@
+$ codemod
+exit: 0
+--- stdout
+Workflow completed in <t>s
+Workflow started <id>
+⏺ Rewrite TSX and JSX
+⏺ Rewrite TypeScript and JavaScript
+--- stderr
+
+  packages/app/src/feature.ts:8:16  bool-variation  Flag key is not a static string [skip: dynamic-key]
+packages/app/src/feature.ts

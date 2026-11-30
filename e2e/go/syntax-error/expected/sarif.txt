@@ -1,0 +1,4 @@
+$ fldlint-sarif -root .
+exit: 1
+--- stderr
+fldlint-sarif: invalid input: analysis of example.com/syntax-error/syntax failed (fldlint): analysis skipped due to errors in package

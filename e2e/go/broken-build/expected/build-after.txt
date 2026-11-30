@@ -1,0 +1,5 @@
+$ go build ./...
+exit: 1
+--- stderr
+# example.com/broken-build/broken
+broken/broken.go:20:29: undefined: undefinedSymbol

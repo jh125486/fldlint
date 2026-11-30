@@ -68,6 +68,13 @@ check "golangci plugin source"  'go/golangci/plugin.go\n'                       
 check "golangci plugin go.mod"  'go/golangci/go.mod\n'                            "true false false true false"
 check "golangci plugin testdata" 'go/golangci/testdata/.custom-gcl.yml\n'         "true false false true false"
 check ".gitattributes"          '.gitattributes\n'                                 "true true true true false"
+check "e2e go scenario"         'e2e/go/mixed/project/app/handlers.go\n'           "true false false true false"
+check "e2e go expected"         'e2e/go/mixed/expected/report.txt\n'               "true false false true false"
+check "e2e js scenario"         'e2e/js/mixed/scenario.json\n'                     "false true false true false"
+check "e2e java scenario"       'e2e/java/multi-module/project/pom.xml\n'          "false false true true false"
+check "e2e runner is js+java"   'e2e/run.mjs\n'                                    "false true true true false"
+check "e2e unknown top file"    'e2e/other.txt\n'                                  "false true true true false"
+check "e2e go plus java"        'e2e/go/a/scenario.json\ne2e/java/b/scenario.json\n' "true false true true false"
 check "non-ASCII docs path"     'docs/café.md\n'                         "false false false false false"
 check "non-ASCII unknown path"  'données/a.bin\n'                                  "true true true true false"
 
