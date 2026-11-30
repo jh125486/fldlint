@@ -1,6 +1,6 @@
 $ fldlint ./...
 exit: 3
 --- stderr
-<tmp>/project/bom/bom.go:15:11: Migrate boolean flag "bom-flag" to OpenFeature
-<tmp>/project/crlf/crlf.go:15:11: Migrate boolean flag "crlf-flag" to OpenFeature
+<tmp>/project/bom/bom.go:15:11: Migrate boolean flag "bom-flag" to OpenFeature [no-fix: encoding]
+<tmp>/project/crlf/crlf.go:15:11: Migrate boolean flag "crlf-flag" to OpenFeature [no-fix: encoding]
 <tmp>/project/longline/longline.go:17:677: Migrate boolean flag "longline-flag" to OpenFeature

@@ -46,6 +46,13 @@ sites are identified by type). It has no settings; an unknown key under
    (see `spec/contracts/exit-codes.md`); use its `new-from-rev` / `new-from-patch`
    instead of an fldlint baseline.
 
+Files that start with a UTF-8 BOM or contain a CR (CRLF or mixed endings) get
+the finding with `[no-fix: encoding]` and no fix. The check lives in the shared
+analyzer, so the plugin withholds those fixes too, even though golangci-lint's
+own `--fix` might not reformat the file (not verified). On Windows with
+`core.autocrlf=true` the checked-out `.go` files are CRLF, so `--fix` fixes
+nothing there. An opt-out may be added later if needed.
+
 Working examples are under [testdata](testdata): `.custom-gcl.yml` (local
 `path:` form used in this repository), `.golangci.yml` and a `smoke` module
 with SDK stubs. `task go:plugin-smoke` builds and runs them (needs network).
