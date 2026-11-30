@@ -120,7 +120,7 @@ and the ratios between sizes as the signal. Taken from one `task bench` run.
 `detect.Site` builds a fresh `Env` per iteration, so the per-file facts it caches
 are part of its cost, as for the first call of a file. The package is loaded once,
 outside the timed loop: type-checking is not in these numbers (the Go conformance
-and fuzz paths pay a `packages.Load` per input, which dwarfs everything here).
+and fuzz paths type-check each input against a stub universe loaded once per test binary).
 
 Whole analyzer on a generated package (mixed shapes, mean of `testing.B`):
 
