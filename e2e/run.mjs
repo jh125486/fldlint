@@ -61,6 +61,11 @@ const same = (a, b) => a.link === b.link && a.data.equals(b.data);
 /** The first tree observed per name in --update mode. */
 let seenTrees = new Map();
 
+/** Paths present in the original tree but not in the result (an expected tree cannot represent a deletion). */
+export function removedPaths(orig, got) {
+  return [...orig.keys()].filter((rel) => !got.has(rel)).sort();
+}
+
 /** Two maps of changed files are equal when they hold the same paths with the same content. */
 export function sameTrees(a, b) {
   if (a.size !== b.size) return false;
@@ -73,6 +78,8 @@ export function sameTrees(a, b) {
 
 {
   const f = (s) => new Map([["a", { link: false, data: Buffer.from(s) }]]);
+  const o = new Map([["a", 1], ["b", 2]]);
+  if (removedPaths(o, new Map([["b", 2]])).join() !== "a" || removedPaths(o, o).length !== 0) throw new Error("removedPaths self-check failed");
   if (!sameTrees(f("x"), f("x")) || sameTrees(f("x"), f("y")) || sameTrees(f("x"), new Map())) throw new Error("sameTrees self-check failed");
 }
 
@@ -87,6 +94,11 @@ function checkTree(scn, name, tree, original, work, expectedRoot, ownScenario) {
   if (dir && !foreign) used.add(dir);
   if (update && foreign) return;
   if (update && dir) {
+    const removed = removedPaths(orig, got);
+    if (removed.length) {
+      fail(scn, `step ${name}: the step removed ${removed.join(", ")}; expected trees record only added or changed files, so a deletion cannot be recorded`);
+      return;
+    }
     const changed = new Map();
     for (const [rel, e] of got) {
       const o = orig.get(rel);

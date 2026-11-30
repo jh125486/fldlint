@@ -406,6 +406,18 @@ func baselineFile(fps []string) string {
 	return sb.String()
 }
 
+// removedPaths lists the paths of orig that are missing from got, sorted.
+func removedPaths(orig, got map[string]entry) []string {
+	var out []string
+	for rel := range orig {
+		if _, ok := got[rel]; !ok {
+			out = append(out, rel)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 // entry is a file or symlink of a tree: the content, or the link target.
 type entry struct {
 	link    bool
@@ -464,6 +476,10 @@ func checkTree(t *testing.T, root, name string, s step, original, work string, u
 		return // verified by the next normal run; the owner scenario rewrites it
 	}
 	if *update && dir != "" {
+		if removed := removedPaths(orig, got); len(removed) > 0 {
+			t.Errorf("step %s: the step removed %s; expected trees record only added or changed files, so a deletion cannot be recorded", s.Name, strings.Join(removed, ", "))
+			return
+		}
 		changed := map[string]entry{}
 		for rel, e := range got {
 			if o, ok := orig[rel]; ok && o == e {
@@ -552,5 +568,28 @@ func copyTree(t *testing.T, src, dst string) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRemovedPaths(t *testing.T) {
+	t.Parallel()
+	a, b := entry{content: "a"}, entry{link: true, content: "target"}
+	tests := []struct {
+		name      string
+		orig, got map[string]entry
+		want      []string
+	}{
+		{"nothing removed", map[string]entry{"x": a}, map[string]entry{"x": a}, nil},
+		{"file removed", map[string]entry{"x": a, "y": a}, map[string]entry{"x": a}, []string{"y"}},
+		{"symlink removed, sorted", map[string]entry{"z": b, "m": a, "k": a}, map[string]entry{"k": a}, []string{"m", "z"}},
+		{"added files are not removals", map[string]entry{"x": a}, map[string]entry{"x": a, "n": a}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := removedPaths(tt.orig, tt.got); !slices.Equal(got, tt.want) {
+				t.Errorf("removedPaths = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }
