@@ -52,12 +52,38 @@ class ClientBindingProofCacheTest {
     return skips;
   }
 
+  /** The receiver of every rewritten call, in source order: which client each call was bound to. */
+  private static List<String> chosen(String source) {
+    final String[] after = {null};
+    new Runner(new ArrayList<LaunchDarklyUsage.Row>())
+        .migrate(
+            java(
+                source,
+                spec ->
+                    spec.after(actual -> {
+                      after[0] = actual;
+                      return actual;
+                    })));
+    List<String> names = new ArrayList<String>();
+    java.util.regex.Matcher m =
+        java.util.regex.Pattern.compile("(\\w+)\\.getBooleanValue\\(").matcher(after[0]);
+    while (m.find()) {
+      names.add(m.group(1));
+    }
+    return names;
+  }
+
   /** The recipe test harness, with the data table captured. */
   private static final class Runner implements org.openrewrite.test.RewriteTest {
     private final List<LaunchDarklyUsage.Row> rows;
 
     Runner(List<LaunchDarklyUsage.Row> rows) {
       this.rows = rows;
+    }
+
+    void migrate(org.openrewrite.test.SourceSpecs spec) {
+      rewriteRun(
+          s -> s.parser(FixtureParsers.forCase("")).recipe(new BoolVariationToOpenFeature()), spec);
     }
 
     void run(List<org.openrewrite.test.SourceSpecs> specs) {
@@ -96,6 +122,7 @@ class ClientBindingProofCacheTest {
             "    boolean e(LDClient ld, String u) { return " + CALL + "; }",
             "}");
     assertEquals(list("", "", "", "unbound-client", ""), skips(src));
+    assertEquals(list("client", "mine", "client", "client"), chosen(src));
   }
 
   @Test
@@ -135,6 +162,7 @@ class ClientBindingProofCacheTest {
             "    boolean top(LDClient ld, String u) { return " + CALL + "; }",
             "}");
     assertEquals(list("", "", "", ""), skips(src));
+    assertEquals(list("inner", "inner", "outer", "outer"), chosen(src));
   }
 
   @Test
@@ -172,6 +200,7 @@ class ClientBindingProofCacheTest {
             "    }",
             "}");
     assertEquals(list("unbound-client", "unbound-client", ""), skips(src));
+    assertEquals(list("client"), chosen(src));
   }
 
   @Test
@@ -189,6 +218,7 @@ class ClientBindingProofCacheTest {
             "    }",
             "}");
     assertEquals(list("", ""), skips(src));
+    assertEquals(list("mine", "mine"), chosen(src));
   }
 
   @Test
