@@ -148,6 +148,9 @@ func runSource(t *testing.T, src []byte, caseDir string, tolerateTypeErrors bool
 			if strings.HasSuffix(d.Message, " [no-fix: comment]") {
 				f.noFix = "comment"
 			}
+			if strings.HasSuffix(d.Message, " [no-fix: encoding]") {
+				f.noFix = "encoding"
+			}
 			if _, rest, ok := strings.Cut(d.Message, "[skip: "); ok {
 				f.skip = strings.TrimSuffix(rest, "]")
 			}

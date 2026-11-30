@@ -100,7 +100,9 @@ What it does beyond reformatting:
   and `occ` is assigned per file by `(ruleId, key)` in `(line, col)` order.
   Identical diagnostics (a file analysed in two package variants) are
   collapsed first.
-- `message.text` has the `[skip: ...]` / `[no-fix: comment]` suffix of the
+- `message.text` has the `[skip: ...]` / `[no-fix: comment]` (or Go-only `[no-fix: encoding]`: a file with a UTF-8 BOM
+  or a CR is reported with no fix because the x/tools driver gofmts the whole
+  file, dropping the BOM and rewriting CRLF as LF) suffix of the
   console message removed; the category goes to `properties.skip` (or
   `properties.noFix`), and `properties.risk` is the rule's risk.
 - Results are sorted by file, line, column, rule id. Paths are relative to
