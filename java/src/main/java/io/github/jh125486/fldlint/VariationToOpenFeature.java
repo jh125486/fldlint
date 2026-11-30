@@ -82,6 +82,12 @@ public abstract class VariationToOpenFeature extends Recipe {
             .build();
     return new JavaIsoVisitor<ExecutionContext>() {
       @Override
+      public J.CompilationUnit visitCompilationUnit(J.CompilationUnit cu, ExecutionContext ctx) {
+        // A file that is not valid UTF-8 is never modified (spec/contracts/invalid-utf8.md).
+        return InvalidUtf8.shouldSkip(cu) ? cu : super.visitCompilationUnit(cu, ctx);
+      }
+
+      @Override
       public J.MethodInvocation visitMethodInvocation(
           J.MethodInvocation method, ExecutionContext ctx) {
         J.MethodInvocation m = super.visitMethodInvocation(method, ctx);

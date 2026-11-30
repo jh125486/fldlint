@@ -94,6 +94,19 @@ describe("runCodemod", () => {
       });
     }
   });
+  describe("text that may come from invalid UTF-8 (spec/contracts/invalid-utf8.md)", () => {
+    const src = readFileSync(join(root, "fixtures/bool-variation/static-key-double-quote/js/input.ts"), "utf8");
+    it("is left untouched and reported, through the library and the bundle", () => {
+      const text = `${src}\n// caf�\n`;
+      const { output, reports } = runCodemod(text, "a.ts");
+      expect(output).toBeNull();
+      expect(reports).toEqual([expect.stringMatching(/^a\.ts {2}invalid-utf8 {2}File is not valid UTF-8.*\[file: invalid-utf8\]$/)]);
+      expect(bundle.default(fake(text, "a.ts"))).toBeNull();
+    });
+    it("still rewrites the same file without U+FFFD", () => {
+      expect(runCodemod(src, "a.ts").output).not.toBeNull();
+    });
+  });
   describe("deeply nested rewrites", () => {
     const head = `import { init } from "@launchdarkly/node-server-sdk";\nimport { OpenFeature } from "@openfeature/server-sdk";\nconst client = OpenFeature.getClient();\nconst ld = init("k");\nconst u = "u";\n`;
     const nested = (depth: number): string => {

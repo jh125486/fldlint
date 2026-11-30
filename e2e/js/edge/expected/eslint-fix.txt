@@ -2,8 +2,11 @@ $ eslint --fix .
 exit: 1
 --- stdout
 
+<tmp>/project/src/latin1.ts
+  1:1  warning  File is not valid UTF-8; not analyzed, left unchanged [file: invalid-utf8]  fldlint/bool-variation
+
 <tmp>/project/src/syntax.ts
   12:0  error  Parsing error: '}' expected
 
-✖ 1 problem (1 error, 0 warnings)
+✖ 2 problems (1 error, 1 warning)
 

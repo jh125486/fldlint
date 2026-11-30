@@ -27,6 +27,9 @@ public class FindLaunchDarklyUsage extends Recipe {
   @SuppressWarnings("this-escape")
   private final transient LaunchDarklyUsage usage = new LaunchDarklyUsage(this);
 
+  @SuppressWarnings("this-escape")
+  private final transient FileDiagnostics diagnostics = new FileDiagnostics(this);
+
   @Override
   public String getDisplayName() {
     return "Find LaunchDarkly flag calls";
@@ -60,6 +63,13 @@ public class FindLaunchDarklyUsage extends Recipe {
       @Override
       public J.CompilationUnit visitCompilationUnit(J.CompilationUnit cu, ExecutionContext ctx) {
         found.clear();
+        if (InvalidUtf8.shouldSkip(cu)) {
+          diagnostics.insertRow(
+              ctx,
+              new FileDiagnostics.Row(
+                  cu.getSourcePath().toString(), "invalid-utf8", InvalidUtf8.MESSAGE));
+          return cu;
+        }
         J.CompilationUnit result = super.visitCompilationUnit(cu, ctx);
         Set<UUID> ids = new HashSet<UUID>();
         for (Found f : found) {

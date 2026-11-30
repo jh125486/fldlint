@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ESLint } from "eslint";
-import { require } from "./helpers.js";
+import { lint, require } from "./helpers.js";
 
 // Real ESLint CLI and Node API against the built plugin (pretest builds dist).
 const eslintBin = join(require.resolve("eslint/package.json"), "..", "bin", "eslint.js");
@@ -118,5 +118,47 @@ describe("ESLint Node API", { timeout: CLI_TIMEOUT_MS }, () => {
     const eslint = new ESLint({ cwd: dir, overrideConfigFile: join(dir, "eslint.config.mjs") });
     const [res] = await eslint.lintFiles(["input.ts"]);
     expect(res).toMatchObject({ errorCount: 1, warningCount: 1, fixableWarningCount: 1, fixableErrorCount: 0 });
+  });
+});
+
+describe("files that are not valid UTF-8 (spec/contracts/invalid-utf8.md)", { timeout: CLI_TIMEOUT_MS }, () => {
+  const latin1 = Buffer.concat([Buffer.from(SOURCE + "// caf"), Buffer.from([0xe9]), Buffer.from("\n")]);
+  const cases = [
+    { name: "a Latin-1 byte", bytes: latin1, skipped: true },
+    { name: "a truncated sequence", bytes: Buffer.concat([Buffer.from(SOURCE + "// "), Buffer.from([0xe2, 0x82]), Buffer.from("\n")]), skipped: true },
+    { name: "a UTF-8 BOM and valid text", bytes: Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(SOURCE)]), skipped: false },
+    { name: "a valid U+FFFD", bytes: Buffer.from(SOURCE + "// �\n"), skipped: false },
+  ];
+  for (const { name, bytes, skipped } of cases) {
+    it(`${skipped ? "skips and reports" : "fixes"} a file with ${name}`, async () => {
+      writeFileSync(join(dir, "input.ts"), bytes);
+      writeConfig();
+      const eslint = new ESLint({ cwd: dir, fix: true, overrideConfigFile: join(dir, "eslint.config.mjs") });
+      const results = await eslint.lintFiles(["input.ts"]);
+      const res = results[0]!;
+      await ESLint.outputFixes(results);
+      if (skipped) {
+        expect(res.messages.map((m) => [m.ruleId?.startsWith("fldlint/"), m.messageId, m.line, m.column])).toEqual([[true, "invalid-utf8", 1, 1]]);
+        expect(res.messages[0]?.message).toContain("[file: invalid-utf8]");
+        expect(res.output).toBeUndefined();
+        expect(readFileSync(join(dir, "input.ts")).equals(bytes)).toBe(true);
+      } else {
+        expect(res.messages.every((m) => m.messageId !== "invalid-utf8")).toBe(true);
+        expect(readFileSync(join(dir, "input.ts"), "utf8")).toContain("client.getBooleanValue");
+      }
+    });
+  }
+
+  it("reports once per file and follows the configured severity", async () => {
+    writeFileSync(join(dir, "input.ts"), latin1);
+    writeConfig(`{ "fldlint/bool-variation": "error", "fldlint/all-flags-state": "error" }`);
+    const eslint = new ESLint({ cwd: dir, overrideConfigFile: join(dir, "eslint.config.mjs") });
+    const [res] = await eslint.lintFiles(["input.ts"]);
+    expect(res).toMatchObject({ errorCount: 1, warningCount: 0 });
+  });
+
+  it("treats text that cannot be checked against a file as invalid", () => {
+    const messages = lint(SOURCE + "// �\n", "typescript-eslint");
+    expect(messages.map((m) => m.messageId)).toEqual(["invalid-utf8"]);
   });
 });
