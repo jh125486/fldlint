@@ -74,6 +74,13 @@ a maintainer sets it (Settings > Secrets and variables > Actions > Variables).
 If you change `spec/rules.yaml`, run
 `task spec:gen` and commit the generated files.
 
+### Tasks, not scripts
+
+Scripts are discouraged. Put logic in `Taskfile.yml` tasks; workflows and
+contributors call `task ...`, never a script path. A new `.sh`, `.mjs`, `.cjs`
+or other loose program needs explicit owner approval, and when one is
+unavoidable it must still run only through a task and keep its tests.
+
 ## Dependabot auto-merge
 
 `.github/workflows/dependabot-auto-merge.yml` runs on Dependabot pull requests
@@ -102,13 +109,11 @@ bot pass, so required checks are the only automated gate.
 
 Merges made through this workflow are armed with `GITHUB_TOKEN`, and events
 caused by `GITHUB_TOKEN` do not start workflows, so post-merge push workflows
-may not run for an auto-merged bump. This is unverified for asynchronous
-auto-merge: we have not yet observed what happens for an auto-merge armed by
-github-actions. That is acceptable, because the ruleset requires the branch to
-be up to date, so the merged tree is the tree the PR checks tested. CodeQL also
-runs on a weekly schedule, and the next push to `main` runs everything. After
-the first auto-merged bump, check whether `ci.yml` and `codeql.yml` ran on
-`main` and update this note.
+(`ci.yml`, `codeql.yml`) do not run for an auto-merged bump; this was observed
+on the first auto-merged bump. That is acceptable for three reasons: the ruleset
+requires the branch to be up to date, so the merged tree is the tree the PR
+checks tested; CodeQL also runs on a weekly schedule; and the next push to
+`main` runs everything.
 
 ## Dependencies
 
