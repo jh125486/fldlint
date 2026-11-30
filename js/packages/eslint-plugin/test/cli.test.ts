@@ -146,7 +146,7 @@ describe("files that are not valid UTF-8 (spec/contracts/invalid-utf8.md)", { ti
         expect(res.output).toBeUndefined();
         expect(readFileSync(join(dir, "input.ts")).equals(bytes)).toBe(true);
       } else {
-        expect(res.messages.every((m) => m.messageId !== "invalid-utf8")).toBe(true);
+        expect(res.messages.every((m) => m.messageId !== "invalid-utf8" && m.messageId !== "unverified-utf8")).toBe(true);
         expect(readFileSync(join(dir, "input.ts"), "utf8")).toContain("client.getBooleanValue");
       }
     });
@@ -197,6 +197,20 @@ describe("files that are not valid UTF-8 (spec/contracts/invalid-utf8.md)", { ti
       const res = await lintStdin(Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(stdinText)]));
       expect(res.messages.some((m) => m.messageId === "unverified-utf8" || m.messageId === "invalid-utf8")).toBe(false);
       expect(res.output).toContain("client.getBooleanValue");
+    });
+    it("does not carry a verified file over to a later lint call in the same process", async () => {
+      const valid = SOURCE + "// caf\uFFFD\n";
+      writeFileSync(join(dir, "named.ts"), valid);
+      writeConfig();
+      const eslint = new ESLint({ cwd: dir, fix: true, overrideConfigFile: join(dir, "eslint.config.mjs") });
+      const filePath = join(dir, "named.ts");
+      const [first] = await eslint.lintText(valid, { filePath });
+      expect(first!.output).toContain("client.getBooleanValue");
+      // Text decoded from a Latin-1 byte: one U+FFFD like the file, but not the file's text.
+      const other = valid.replace("export const b", "export const c") + "// x\n";
+      const [second] = await eslint.lintText(other, { filePath });
+      expect(second!.output).toBeUndefined();
+      expect(second!.messages.every((m) => m.messageId === "unverified-utf8")).toBe(true);
     });
     it("reports the file as invalid when its bytes are invalid and match the text", async () => {
       const res = await lintStdin(Buffer.concat([Buffer.from(SOURCE + "// caf"), Buffer.from([0xe9]), Buffer.from("\n")]));

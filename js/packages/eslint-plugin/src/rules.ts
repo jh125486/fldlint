@@ -33,12 +33,10 @@ function findings(sourceCode: SourceCode): Finding[] {
 // Per file: the invalid-UTF-8 verdict (a message id, or null), shared by every fldlint rule.
 const utf8Verdicts = new WeakMap<object, "invalid-utf8" | "unverified-utf8" | null>();
 
-// Files whose text matched their valid bytes exactly: ESLint re-lints the text its own fixes
-// produced (a later fix pass), which no longer equals the file, so that text is accepted while
-// the file is unchanged and still has the same U+FFFD characters (fixes do not touch them).
+// Files whose text matched their valid bytes exactly, for the rest of the current tick only:
+// ESLint re-lints the text its own fixes produced (a later fix pass of the same file, run
+// synchronously), which no longer equals the file. Any later lint call finds no entry.
 const verified = new Map<string, string>();
-
-const countReplacements = (text: string): number => text.split("\uFFFD").length - 1;
 
 /**
  * ESLint hands rules text it has already decoded, with invalid bytes as U+FFFD, so a
@@ -59,14 +57,15 @@ function utf8Verdict(sourceCode: SourceCode, filename: string): "invalid-utf8" |
         const disk = new TextDecoder("utf-8").decode(bytes);
         if (disk === text) {
           if (!isValidUtf8(bytes)) verdict = "invalid-utf8";
-          else verified.set(filename, disk);
-        } else if (verified.get(filename) !== disk || countReplacements(text) !== countReplacements(disk)) {
-          verified.delete(filename);
+          else {
+            verified.set(filename, disk);
+            queueMicrotask(() => verified.delete(filename));
+          }
+        } else if (verified.get(filename) !== disk) {
           verdict = "unverified-utf8";
         }
       } catch {
         // No file at that name (virtual or stdin without a real path): not verifiable.
-        verified.delete(filename);
         verdict = "unverified-utf8";
       }
     }

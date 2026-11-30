@@ -41,6 +41,11 @@ procedure:
    unresolvable path, or a file whose bytes do not decode to the text the tool
    was given), the text cannot be verified: skip the file and report that it
    could not be verified. This errs on the side of never modifying a file.
+   A mismatch is always skipped, with one exception: ESLint's own later fix
+   passes of the same file within one run, whose text is derived from text that
+   did match. Text that a processor extracts from a file (code blocks in
+   `.md`, `.vue`) never equals the physical file, so a block containing a
+   literal U+FFFD is reported as unverified and not fixed.
 
 OpenRewrite adds a second case: when no charset is configured (no
 `project.build.sourceEncoding`) it decodes a file that is not valid UTF-8 as
