@@ -5,7 +5,8 @@
 # turns on every language. shared=true means any non-documentation change
 # (spec:check, the workflow tests and parity are language-independent and run
 # on it). workflows=true means a workflow-lint input changed (.github/**,
-# Taskfile.yml, go/go.mod, go/go.sum) or the list is empty.
+# Taskfile.yml, go/go.mod, go/go.sum, the Release Please config and manifest,
+# docs/releasing.md) or the list is empty.
 # Used by the `changes` job in ci.yml; tested by classify-changes.test.sh
 # (task workflows:test).
 #
@@ -21,7 +22,7 @@ while IFS= read -r p || [ -n "$p" ]; do
   p=${p%$'\r'}
   [ -n "$p" ] || continue
   n=$((n + 1))
-  case $p in .github/* | Taskfile.yml | go/go.mod | go/go.sum) workflows=true ;; esac
+  case $p in .github/* | Taskfile.yml | go/go.mod | go/go.sum | release-please-config.json | .release-please-manifest.json | docs/releasing.md) workflows=true ;; esac
   case $p in
     # Generated files (Taskfile GEN_FILES), shared fixtures and the spec generator:
     # every language consumes them, and spec:check must see them.
@@ -37,6 +38,8 @@ while IFS= read -r p || [ -n "$p" ]; do
     spec/* | Taskfile.yml | .github/* | .mise.toml | .tool-versions | go.work | go.work.sum \
       | package.json | package-lock.json | pnpm-lock.yaml | pnpm-workspace.yaml | yarn.lock \
       | pom.xml | build.gradle | build.gradle.kts | settings.gradle | settings.gradle.kts) all ;;
+    # Release docs are checked against the release config (release-config.test.mjs).
+    docs/releasing.md) ;;
     # Documentation outside the code trees.
     docs/* | *.md) continue ;;
     # Unknown: run everything.
