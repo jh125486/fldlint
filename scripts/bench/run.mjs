@@ -17,7 +17,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { guardRunProblems, parseGoBench, parseGuards } from "./lib.mjs";
+import { guardRunProblems, mergeReports, parseGoBench, parseGuards } from "./lib.mjs";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const outDir = join(repo, "tmp", "bench");
@@ -44,17 +44,19 @@ function machine() {
   };
 }
 
-function meta() {
-  const jdk = versionLine("java", ["-version"], "stderr");
-  return {
-    go: versionLine("go", ["version"]),
-    node: process.version,
-    jdk,
-    machine: machine(),
-    // The date is the only non-deterministic field; the results do not depend on it.
-    generated: new Date().toISOString().slice(0, 10),
-  };
+/**
+ * The environment a language's numbers were measured in, saved next to them:
+ * the machine, the tool that language ran on, and when. `report` carries it
+ * through unchanged, so numbers measured under an older Go are still labelled
+ * with that Go after an upgrade.
+ */
+function env(tool) {
+  return { machine: machine(), tool, measured: new Date().toISOString() };
 }
+
+const goEnv = () => env({ go: versionLine("go", ["version"]) });
+const jsEnv = () => env({ node: process.version });
+const javaEnv = () => env({ jdk: versionLine("java", ["-version"], "stderr") });
 
 function write(name, data) {
   mkdirSync(outDir, { recursive: true });
@@ -87,14 +89,14 @@ function runGo() {
   const problems = guardRunProblems(guards, text);
   if (problems.length) throw new Error(`${problems.join("; ")}\n${text}`);
   for (const x of guards) log(`guard ${x.ok ? "ok  " : "FAIL"} ${x.name}: ${x.detail}`);
-  write("go.json", { results, guards });
+  write("go.json", { env: goEnv(), results, guards });
 }
 
 function runJs() {
   const out = join(outDir, "js.json");
   const r = sh(process.execPath, [join(repo, "scripts/bench/js.mjs"), out], { stdio: ["ignore", "ignore", "inherit"] });
   if (r.status !== 0) throw new Error("js benchmarks failed");
-  write("js.json", { results: JSON.parse(readFileSync(out, "utf8")) });
+  write("js.json", { env: jsEnv(), results: JSON.parse(readFileSync(out, "utf8")) });
 }
 
 function javaSkipReason() {
@@ -107,7 +109,7 @@ function runJava() {
   const skip = javaSkipReason();
   if (skip) {
     log(`java: skipped (${skip})`);
-    write("java.json", { skipped: skip, results: [] });
+    write("java.json", { env: javaEnv(), skipped: skip, results: [] });
     return;
   }
   const javaDir = join(repo, "java");
@@ -158,25 +160,18 @@ function runJava() {
     log(`java: dryRun not measured (${note})`);
     results.push({ lang: "java", name: "rewrite-dryrun/smoke", skipped: note });
   }
-  write("java.json", { results });
+  write("java.json", { env: javaEnv(), results });
 }
 
 function report() {
   const parts = {};
-  const results = [];
-  const guards = [];
   for (const lang of ["go", "js", "java"]) {
     const p = join(outDir, `${lang}.json`);
-    if (!existsSync(p)) {
-      parts[lang] = "not run";
-      continue;
-    }
-    const d = JSON.parse(readFileSync(p, "utf8"));
-    parts[lang] = d.skipped ? `skipped (${d.skipped})` : "ok";
-    results.push(...d.results);
-    guards.push(...(d.guards ?? []));
+    if (existsSync(p)) parts[lang] = JSON.parse(readFileSync(p, "utf8"));
   }
-  write("report.json", { schema: 1, meta: { ...meta(), parts }, results, guards });
+  const merged = mergeReports(parts);
+  const { guards } = merged;
+  write("report.json", merged);
   const failed = guards.filter((g) => !g.ok);
   if (failed.length) {
     log(`WARNING: ${failed.length} scaling guard(s) report super-linear cost (not a failure of the benchmark run):`);

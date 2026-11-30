@@ -49,15 +49,28 @@ same spirit as the fuzz grammar. Nothing is copied from third-party code.
 
 ```json
 {
-  "schema": 1,
-  "meta": { "go": "...", "node": "...", "jdk": "...", "machine": { "cpu": "...", "logical_cpus": 18 }, "parts": { "go": "ok" } },
+  "schema": 2,
+  "meta": {
+    "parts": { "go": "ok", "js": "ok", "java": "skipped (no JDK on PATH)" },
+    "environments": {
+      "go": { "machine": { "cpu": "...", "logical_cpus": 18 }, "tool": { "go": "go version ..." }, "measured": "2026-11-29T22:00:00.000Z" },
+      "js": { "machine": { "cpu": "..." }, "tool": { "node": "v26.13.1" }, "measured": "..." }
+    }
+  },
   "results": [
     { "lang": "go", "name": "conformance/AnalyzerPackage/calls=100", "ns_per_op": 862772,
       "bytes_per_op": 1178792, "allocs_per_op": 7298, "input": { "unit": "calls", "size": 100 } }
   ],
-  "guards": [ { "name": "TestConvertScaling/files", "ok": true, "detail": "scaling factor=0.94 ..." } ]
+  "guards": [ { "name": "TestConvertScaling/files", "ok": true, "detail": "factor=0.94 ..." } ]
 }
 ```
+
+Each language's environment (machine, the tool it ran on, and when) is saved
+next to its numbers when it is measured, in `tmp/bench/<lang>.json`, and
+`bench:report` carries it through unchanged. A report assembled later, for
+example after upgrading Go, therefore still names the Go that produced the Go
+numbers. A language file from before this was recorded has `null` instead of a
+guessed environment, and a language that was not run has no entry.
 
 Every result has `lang`, `name` and `ns_per_op` (a median for JS and Java, the
 `testing.B` mean for Go) and, where it applies, `input` (`unit`, `size`, bytes),

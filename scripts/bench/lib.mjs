@@ -122,3 +122,29 @@ export function guardRunProblems(guards, text, expected = EXPECTED_GUARDS) {
   if (/^panic:|^fatal error:|\[build failed\]|test timed out/m.test(text)) problems.push("go test reported a panic, timeout or build failure");
   return problems;
 }
+
+/**
+ * Merge the per-language files into one report. `parts` maps a language to its
+ * parsed file, or undefined when it was not run. Each language keeps the
+ * environment (machine, tool versions, time) recorded when it was measured, so
+ * a report assembled later never labels old numbers with newer tools; a file
+ * without one (an older run) gets `null` rather than a guess.
+ */
+export function mergeReports(parts, langs = ["go", "js", "java"]) {
+  const status = {};
+  const environments = {};
+  const results = [];
+  const guards = [];
+  for (const lang of langs) {
+    const d = parts[lang];
+    if (!d) {
+      status[lang] = "not run";
+      continue;
+    }
+    status[lang] = d.skipped ? `skipped (${d.skipped})` : "ok";
+    environments[lang] = d.env ?? null;
+    results.push(...d.results);
+    guards.push(...(d.guards ?? []));
+  }
+  return { schema: 2, meta: { parts: status, environments }, results, guards };
+}

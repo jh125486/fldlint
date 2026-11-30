@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { compareReports, failedGuards, fmtNs, guardRunProblems, loadReport, parseGoBench, parseGuards } from "./lib.mjs";
+import { compareReports, failedGuards, fmtNs, guardRunProblems, loadReport, mergeReports, parseGoBench, parseGuards } from "./lib.mjs";
 
 test("parseGoBench", () => {
   const text = [
@@ -82,4 +82,22 @@ test("guardRunProblems: red guards are fine, missing or crashed ones are not", (
   assert.deepEqual(guardRunProblems([ok("a/x"), ok("a/y")], "", all), ["guard did not finish: b/x"]);
   assert.equal(guardRunProblems([ok("a/x"), ok("a/y"), ok("b/x")], "panic: boom\ngoroutine 1", all).length, 1);
   assert.equal(guardRunProblems([ok("a/x"), ok("a/y"), ok("b/x")], "FAIL\tpkg [build failed]", all).length, 1);
+});
+
+test("mergeReports keeps each language's own environment and never invents one", () => {
+  const goEnv = { machine: { cpu: "m1" }, tool: { go: "go1.26" }, measured: "2026-01-01T00:00:00.000Z" };
+  const jsEnv = { machine: { cpu: "m2" }, tool: { node: "v26" }, measured: "2026-02-02T00:00:00.000Z" };
+  const rep = mergeReports({
+    go: { env: goEnv, results: [{ name: "g", ns_per_op: 1 }], guards: [{ name: "x", ok: false }] },
+    js: { env: jsEnv, results: [{ name: "j", ns_per_op: 2 }] },
+    java: { skipped: "no JDK on PATH", results: [] }, // a file from before environments were recorded
+  });
+  assert.equal(rep.schema, 2);
+  assert.deepEqual(rep.meta.environments, { go: goEnv, js: jsEnv, java: null });
+  assert.deepEqual(rep.meta.parts, { go: "ok", js: "ok", java: "skipped (no JDK on PATH)" });
+  assert.deepEqual(rep.results.map((r) => r.name), ["g", "j"]);
+  assert.equal(rep.guards.length, 1);
+  const partial = mergeReports({ js: { env: jsEnv, results: [] } });
+  assert.deepEqual(partial.meta.parts, { go: "not run", js: "ok", java: "not run" });
+  assert.deepEqual(Object.keys(partial.meta.environments), ["js"]);
 });
