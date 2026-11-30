@@ -120,7 +120,7 @@ and the ratios between sizes as the signal. Taken from one `task bench` run.
 `detect.Site` builds a fresh `Env` per iteration, so the per-file facts it caches
 are part of its cost, as for the first call of a file. The package is loaded once,
 outside the timed loop: type-checking is not in these numbers (the Go conformance
-and fuzz paths pay a `packages.Load` per input, which dwarfs everything here).
+and fuzz paths type-check each input against a stub universe loaded once per test binary).
 
 Whole analyzer on a generated package (mixed shapes, mean of `testing.B`):
 
@@ -131,20 +131,36 @@ Whole analyzer on a generated package (mixed shapes, mean of `testing.B`):
 | 100 | 8,628 | 7,298 | 15,586 | 7,449 |
 | 1,000 | 28,224 | 76,809 | 115,457 | 78,058 |
 
-Allocations grow linearly (about 77 per call) but time does not: per-call cost
-rises about 3.3x from 100 to 1000 calls in one function, and about 7x when each
-call sits in its own top-level function (the guard measured factors of 3.2 to 3.3
-and 6.9 to 7.2 across runs, limit 3). Profiling shows two places:
-`detect.(*Env).client` scans and sorts the whole package scope's names for every
-call (cost grows with the number of top-level declarations), and
-`detect.(*Env).goctx` calls `astutil.PathEnclosingInterval` for every call (cost
-grows with the size of the enclosing function). Real code with a few calls per
-function and a few hundred declarations per package is unaffected in practice;
-a package with many top-level declarations and many calls pays for it. This is
-a finding, not something this change fixes (tracked in #102). The two analyzer
-scaling guards are red at this baseline until that is fixed, and `task bench`
-prints the warning; the limit stays strict on purpose, and the guards never gate
-a pull request.
+Before the fix, allocations grew linearly (about 77 per call) but time did not:
+per-call cost rose about 3.3x from 100 to 1000 calls in one function, and about
+7x when each call sat in its own top-level function (guard factors 3.2 to 3.9
+and 6.9 to 8.0 across runs, limit 3). Profiling showed two places:
+`detect.(*Env).client` scanned and sorted the whole package scope's names for
+every call (cost grew with the number of top-level declarations), and
+`detect.(*Env).goctx` called `astutil.PathEnclosingInterval` for every call (cost
+grew with the size of the enclosing function). Both are now cached per `Env`
+(one per package and analysis pass, no shared state): the OpenFeature client
+variables of each scope, the resolved `openfeature.IClient`, and one walk per
+file that maps every call to its enclosing function.
+
+Before and after, same machine as above, `BENCHTIME=100x task bench:go`, one
+noisy run each on a busy laptop (read ratios, not absolute times):
+
+| Calls | One function: ns/call before | after | allocs/op before | after | One function per call: ns/call before | after | allocs/op before | after |
+|------:|-----:|-----:|-----:|-----:|-----:|-----:|-----:|-----:|
+| 1 | 33,615 | 39,242 | 177 | 145 | 33,782 | 33,996 | 177 | 145 |
+| 10 | 9,704 | 6,808 | 788 | 381 | 10,975 | 7,786 | 814 | 426 |
+| 100 | 8,654 | 4,030 | 7,298 | 2,355 | 14,249 | 5,477 | 7,449 | 2,692 |
+| 1,000 | 25,276 | 5,680 | 76,809 | 23,122 | 100,243 | 13,402 | 78,058 | 26,200 |
+
+Guard factors (per call at 1000 over 100 calls, limit 3), before then after:
+one function 3.94 then 1.54, function per call 7.97 then 2.17. Both guards
+pass. What remains: with one function per call the factor is still above 2.
+The likely cause, not profiled further here, is the `types.Scope.Innermost`
+lookup each call still makes, which scans the children of the file scope (one
+per function); it is the next thing to look at if that layout matters. Real
+code with a few calls per function was never affected much. The guards never
+gate a pull request.
 
 `sarif.Convert` (diagnostics read from memory, one source file per 100 diagnostics
 or all in one file):

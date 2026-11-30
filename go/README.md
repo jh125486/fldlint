@@ -64,6 +64,18 @@ go fix -diff -fixtool="$(command -v fldlint-fix)" ./...  # preview
 go1.26.0 (the `go.mod` floor). Do not rely on its exit code there. On go1.26.0
 the `go help fix` text documents `-diff` and `-fixtool` but no exit-code rule.
 
+## Files with a BOM or CRLF
+
+A file that starts with a UTF-8 BOM or contains a CR (CRLF or mixed endings)
+gets the finding with `[no-fix: encoding]` and no fix, in `fldlint -fix`,
+`go vet -fix`, `go fix` and the golangci-lint plugin alike. The x/tools fix
+driver gofmts the whole file, which would drop the BOM and rewrite every line
+ending as LF. The gate lives in the shared analyzer, so the golangci-lint
+plugin withholds these fixes too, even though golangci-lint's own `--fix` might
+not reformat the file (not verified). On Windows with `core.autocrlf=true` the
+checked-out `.go` files are CRLF, so `fldlint -fix` fixes nothing there. An
+opt-out may be added later if needed.
+
 ## JSON
 
 ```sh
@@ -100,7 +112,9 @@ What it does beyond reformatting:
   and `occ` is assigned per file by `(ruleId, key)` in `(line, col)` order.
   Identical diagnostics (a file analysed in two package variants) are
   collapsed first.
-- `message.text` has the `[skip: ...]` / `[no-fix: comment]` suffix of the
+- `message.text` has the `[skip: ...]` / `[no-fix: comment]` (or Go-only `[no-fix: encoding]`: a file with a UTF-8 BOM
+  or a CR is reported with no fix because the x/tools driver gofmts the whole
+  file, dropping the BOM and rewriting CRLF as LF) suffix of the
   console message removed; the category goes to `properties.skip` (or
   `properties.noFix`), and `properties.risk` is the rule's risk.
 - Results are sorted by file, line, column, rule id. Paths are relative to

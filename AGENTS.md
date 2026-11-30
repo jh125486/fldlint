@@ -102,6 +102,14 @@ Adding any dependency, GitHub Action or tool needs owner approval first, and
 it must be the latest stable version. Pin Actions as the repo already does
 (see `.github/workflows/ci.yml`).
 
+## Scripts
+
+Scripts are discouraged. Logic lives in `Taskfile.yml` tasks; workflows and
+humans call `task ...`, never a script path. Adding any new `.sh`, `.mjs`,
+`.cjs` or other loose program needs explicit owner approval. When one is
+unavoidable it still runs only through a task and keeps its tests. Coder briefs
+must state this rule.
+
 ## Decisions
 
 When a decision belongs to the owner (naming, versioning, publishing, repo

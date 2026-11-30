@@ -79,7 +79,8 @@ in `result.properties.skip` (e.g. `"dynamic-key"`). Results with no `skip`
 property are rewritable. A rewritable result whose fix is withheld because a
 comment has no home in the rewritten call (see
 [placeholders.md](placeholders.md#comments-inside-a-call)) has no `skip`
-either; it carries the optional `result.properties.noFix` = `"comment"`, keeps
+either; it carries the optional `result.properties.noFix` = `"comment"` (the Go engine also emits
+`"encoding"` for a file with a BOM or CR, see output-format.md), keeps
 the rule's `message` and gets no SARIF `fixes`. Not emitted by engines that
 have no SARIF output yet. The rule's `risk` is in `result.properties.risk`.
 
