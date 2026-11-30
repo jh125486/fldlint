@@ -415,12 +415,36 @@ func build(d diag, root string, o Options, rules map[string]spec.Rule, cache map
 		Level:   cmp.Or(o.Level[d.Category], o.Level[""], "warning"),
 		Message: text{msg},
 		Locations: [1]location{{PhysicalLocation: physicalLocation{
-			ArtifactLocation: artifactLocation{URI: p.path, URIBaseID: "%SRCROOT%"},
+			ArtifactLocation: artifactLocation{URI: encodeURI(p.path), URIBaseID: "%SRCROOT%"},
 			Region:           region{StartLine: line, StartColumn: p.col},
 		}}},
 		Properties: properties{Risk: rule.Risk, Skip: skip, NoFix: noFix},
 	}
 	return p, nil
+}
+
+// encodeURI percent-encodes a normalized relative path as a URI reference
+// (RFC 3986): every byte except unreserved characters and the `/` separators
+// becomes %XX (uppercase hex), so a space, `#`, `?`, `%`, `:` and non-ASCII
+// bytes (as UTF-8) are encoded. Encoding `:` also keeps a first segment such
+// as "c:x" from reading as a URI scheme. Only the SARIF uri is encoded; the
+// fingerprint keeps the plain normalized path.
+func encodeURI(path string) string {
+	const hex = "0123456789ABCDEF"
+	var b strings.Builder
+	for i := range len(path) {
+		c := path[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9',
+			c == '-', c == '.', c == '_', c == '~', c == '/':
+			b.WriteByte(c)
+		default:
+			b.WriteByte('%')
+			b.WriteByte(hex[c>>4])
+			b.WriteByte(hex[c&15])
+		}
+	}
+	return b.String()
 }
 
 // staticKey returns the decoded flag key of the call that starts at off (and
