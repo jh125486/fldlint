@@ -1,6 +1,6 @@
 {
   "name": "@fldlint/spec",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "license": "MIT",
   "repository": {
@@ -15,7 +15,10 @@
   },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
-  "files": ["dist", "testdata"],
+  "files": [
+    "dist",
+    "testdata"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",

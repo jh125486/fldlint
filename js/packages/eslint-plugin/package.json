@@ -1,6 +1,6 @@
 {
   "name": "eslint-plugin-fldlint",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "ESLint plugin that reports (and where provable, autofixes) LaunchDarkly server SDK calls that can migrate to OpenFeature.",
   "type": "module",
   "license": "MIT",
@@ -17,10 +17,21 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {
-    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" }
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
   },
-  "files": ["dist"],
-  "keywords": ["eslint", "eslintplugin", "eslint-plugin", "launchdarkly", "openfeature"],
+  "files": [
+    "dist"
+  ],
+  "keywords": [
+    "eslint",
+    "eslintplugin",
+    "eslint-plugin",
+    "launchdarkly",
+    "openfeature"
+  ],
   "scripts": {
     "prebuild": "npm run build -w @fldlint/spec --silent && npm run build -w @fldlint/core --silent",
     "build": "tsc -p tsconfig.build.json",
@@ -30,8 +41,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@fldlint/core": "0.0.0",
-    "@fldlint/spec": "0.0.0"
+    "@fldlint/core": "0.1.0",
+    "@fldlint/spec": "0.1.0"
   },
   "peerDependencies": {
     "eslint": "^9.39.5 || ^10.15.0"
