@@ -23,7 +23,7 @@ import (
 // run them with `task bench:go`. Inputs are generated from a fixed seed, so
 // every run measures the same text. The package is loaded once, outside the
 // timed loop: type-checking is not what these measure (the conformance and
-// fuzz paths pay a packages.Load per input; see the performance doc).
+// fuzz paths check each input against a shared, once-loaded stub universe with go/types; see the performance doc).
 
 // benchSeed fixes the generated inputs.
 const benchSeed = 87

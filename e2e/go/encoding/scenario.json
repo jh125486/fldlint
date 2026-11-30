@@ -1,5 +1,5 @@
 {
-  "description": "A UTF-8 BOM, CRLF line endings, and a very long line with non-ASCII text before the call. Byte columns in fldlint output, UTF-16 columns in SARIF; the rewrite compiles and is idempotent. Records current behaviour, not desired: -fix drops the BOM and rewrites CRLF as LF (#98).",
+  "description": "A UTF-8 BOM, CRLF line endings, and a very long line with non-ASCII text before the call. Byte columns in fldlint output, UTF-16 columns in SARIF; the BOM and CRLF files are reported with [no-fix: encoding] and left byte-identical, because the x/tools fix driver gofmts the whole file (dropping the BOM and rewriting CRLF as LF); the long-line file is rewritten, compiles and is idempotent, and the report afterwards still lists the two withheld findings.",
   "steps": [
     {
       "name": "build-before",
@@ -72,7 +72,7 @@
         "fldlint",
         "./..."
       ],
-      "exit": 0
+      "exit": 3
     }
   ]
 }

@@ -8,3 +8,6 @@ go/internal/spec/testdata/spec.json text eol=lf
 
 # End-to-end projects are byte-exact (BOM, CRLF, invalid UTF-8, symlinks); never normalise them.
 e2e/** -text
+
+# Encoding fixtures for the no-fix analyzer tests are byte-exact (BOM, CRLF, mixed).
+go/analyzer/testdata/src/enc*/** -text

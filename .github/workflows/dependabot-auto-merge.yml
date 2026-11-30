@@ -14,10 +14,9 @@ name: Dependabot auto-merge
 # uses `pull_request` with `contents: write` and `pull-requests: write` for
 # `gh pr merge --auto`. So `pull_request` (not `pull_request_target`) is enough.
 #
-# Post-merge push workflows may not run for these merges (events caused by
-# GITHUB_TOKEN do not start workflows); this is unverified for asynchronous
-# auto-merge armed by github-actions. After the first auto-merged bump, check
-# whether ci.yml and codeql.yml ran on main and update CONTRIBUTING.md.
+# Post-merge push workflows (ci.yml, codeql.yml) do NOT run for these merges
+# (events caused by GITHUB_TOKEN do not start workflows). See CONTRIBUTING.md,
+# "Dependabot auto-merge", for why that is acceptable.
 #
 # Any event on a Dependabot PR whose sender is not Dependabot (a person or agent
 # pushing a commit, editing the PR) disarms auto-merge via the `disarm` job, so
