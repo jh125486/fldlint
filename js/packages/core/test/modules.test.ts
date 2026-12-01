@@ -159,6 +159,11 @@ describe("not proven (no finding)", () => {
       importer: importer(`import { c } from "./m";`),
       files: { "/p/m.ts": `export * from "foo";`, "/p/foo.ts": `${LD}export const c = init("k");` },
     },
+    {
+      name: "a relative export * next to a package-name export * (ambiguity is not tracked)",
+      importer: importer(`import { c } from "./m";`),
+      files: { "/p/m.ts": `export * from "./n";\nexport * from "foo";`, "/p/n.ts": `${LD}export const c = init("k");`, "/p/foo.ts": `${LD}export const c = init("k");` },
+    },
     { name: "a module that does not resolve", importer: importer(`import { c } from "./missing";`), files: {} },
     { name: "a conflicting local binding", importer: importer(`import { c } from "./m";\nvar c;`), files: { "/p/m.ts": `${LD}export const c = init("k");` } },
     { name: "a local binding shadowing the import", importer: `import { c } from "./m";\n${OF}const of = OpenFeature.getClient();\nfunction f(c) { ${CALL("c")} }`, files: { "/p/m.ts": `${LD}export const c = init("k");` } },
