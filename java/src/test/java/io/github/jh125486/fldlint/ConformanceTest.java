@@ -19,6 +19,7 @@ import org.junit.jupiter.api.TestFactory;
 import org.openrewrite.java.search.FindMissingTypes;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
+import org.opentest4j.TestAbortedException;
 
 /**
  * Conformance harness over the shared fixtures. Discovers every case in spec/generated/spec.json
@@ -59,8 +60,18 @@ class ConformanceTest implements RewriteTest {
           DynamicTest.dynamicTest(
               path,
               () -> {
-                Assumptions.assumeTrue(java, "not applicable: no java expectation");
-                check(spec, testCase, path);
+                String status = "fail";
+                try {
+                  Assumptions.assumeTrue(java, "not applicable: no java expectation");
+                  check(spec, testCase, path);
+                  status = "pass";
+                } catch (TestAbortedException e) {
+                  status = "skip";
+                  throw e;
+                } finally {
+                  // One line per case; `task conformance:matrix` merges these across languages.
+                  System.out.printf("conformance-case java %s %s%n", path, status);
+                }
               }));
     }
     if (tests.isEmpty()) {

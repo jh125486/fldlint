@@ -1,0 +1,46 @@
+name: Fuzz
+
+# Issue #21 Part 1: scheduled Go fuzzing, one `go test -fuzz` run per target per
+# package (60s each), discovered by `task go:fuzz`. Not a required check and never
+# run on pull requests. A failing input makes this run red, is listed in the job
+# summary and is uploaded as an artifact; it is never committed or pushed from here.
+# The committed corpora under testdata/fuzz are read as seeds. No secrets; no
+# dependency caches are restored or saved.
+on:
+  schedule:
+    - cron: "29 3 * * 3" # Wednesdays 03:29 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz
+  cancel-in-progress: false
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - uses: arduino/setup-task@c0bc642852239c2689f73f4ea6459c29405f3c52 # v3.0.0
+        with:
+          version: 3.54.0
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Fuzz every target
+        run: task go:fuzz
+      - name: Upload failing inputs and logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-result
+          path: tmp/fuzz/
+          if-no-files-found: ignore
+          retention-days: 30
