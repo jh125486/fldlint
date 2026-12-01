@@ -358,6 +358,114 @@ tasks:
     cmds:
       - node --test scripts/bench/*.test.mjs
 
+  conformance:js:
+    desc: Report mode, JS fixture conformance (core, eslint-plugin, codemod; vitest tap-flat) as 'result js <case> <pass|fail|skip>' lines in tmp/conformance/js.txt. Test failures do not fail the task
+    deps: [js:install]
+    cmds:
+      - mkdir -p tmp/conformance
+      - cd js && npm run build --silent
+      - cd js && npm test --silent -w @fldlint/core -w eslint-plugin-fldlint -w @fldlint/codemod -- conformance codemod --reporter=tap-flat > ../tmp/conformance/js.tap || true
+      - |
+        set -e
+        # A fixture line reads '<ok|not ok> N - <file> > ... > fixtures/<rule>/<id>/case.yaml[ [parser]] > <title>[ # SKIP]'.
+        grep -E '^(not )?ok [0-9]+ - .* > fixtures/[^ ]+/case\.yaml' tmp/conformance/js.tap |
+          sed -E 's#^(not ok|ok) .* > fixtures/([^ ]+)/case\.yaml.*$#\1 \2 &#' |
+          awk '{ s = ($1 == "not") ? "fail" : ($0 ~ /# SKIP/ ? "skip" : "pass"); id = ($1 == "not") ? $3 : $2; print "result js " id " " s }' > tmp/conformance/js.txt
+        test -s tmp/conformance/js.txt || { echo "conformance:js: no fixture results in tmp/conformance/js.tap (build or harness error?)" >&2; exit 1; }
+        echo "conformance:js: $(wc -l < tmp/conformance/js.txt | tr -d ' ') assertions"
+
+  conformance:go:
+    desc: Report mode, Go fixture conformance (go/conformance TestConformance, go test -v) as 'result go <case> <pass|fail|skip>' lines in tmp/conformance/go.txt
+    cmds:
+      - mkdir -p tmp/conformance
+      - cd go && go test -count=1 -v -run 'TestConformance$' ./conformance > ../tmp/conformance/go.log || true
+      - |
+        set -e
+        sed -nE 's#^ *--- (PASS|FAIL|SKIP): TestConformance/([^ ]+) .*#\1 \2#p' tmp/conformance/go.log |
+          awk '{ print "result go " $2 " " tolower($1) }' > tmp/conformance/go.txt
+        test -s tmp/conformance/go.txt || { echo "conformance:go: no TestConformance results in tmp/conformance/go.log (build error?)" >&2; exit 1; }
+        echo "conformance:go: $(wc -l < tmp/conformance/go.txt | tr -d ' ') cases"
+
+  conformance:java:
+    desc: Report mode, Java fixture conformance (ConformanceTest prints 'conformance-case java <case> <status>' lines) as 'result java <case> <pass|fail|skip>' lines in tmp/conformance/java.txt (JDK 21; FLDLINT_SKIP_JAVA=1 skips and writes none)
+    cmds:
+      - mkdir -p tmp/conformance
+      - |
+        if [ "$FLDLINT_SKIP_JAVA" = "1" ]; then echo "conformance:java skipped (FLDLINT_SKIP_JAVA=1)"; : > tmp/conformance/java.txt; exit 0; fi
+        (cd java && ./mvnw -B -q test -Dtest=ConformanceTest > ../tmp/conformance/java.log 2>&1) || true
+        sed -nE 's#^conformance-case java ([^ ]+) ([a-z]+)$#result java \1 \2#p' tmp/conformance/java.log > tmp/conformance/java.txt
+        test -s tmp/conformance/java.txt || { echo "conformance:java: no results in tmp/conformance/java.log (build error?)" >&2; exit 1; }
+        echo "conformance:java: $(wc -l < tmp/conformance/java.txt | tr -d ' ') cases"
+
+  conformance:matrix:
+    desc: Run every language's conformance harness in report mode and write tmp/conformance/conformance.json (one object per case with js, go and java, each pass, fail, pending or n/a) and summary.md (for $GITHUB_STEP_SUMMARY). n/a = no expect.<lang> in case.yaml; pending = expected but the harness did not run it or skipped it. A failing case does not fail the task, see conformance:gate
+    cmds:
+      - task: conformance:js
+      - task: conformance:go
+      - task: conformance:java
+      - task: conformance:merge
+
+  conformance:merge:
+    desc: Merge tmp/conformance/{js,go,java}.txt with the case list and the per-language expectations of spec/fixtures/*/*/case.yaml into conformance.json and summary.md
+    cmds:
+      - |
+        set -e
+        d=tmp/conformance
+        {
+          (cd spec/fixtures && find . -name case.yaml | sed -E 's#^\./(.*)/case\.yaml$#\1#') | LC_ALL=C sort | sed 's/^/case /'
+          for l in js go java; do
+            (cd spec/fixtures && grep -rlE "^  $l:" --include=case.yaml . | sed -E "s#^\./(.*)/case\.yaml\$#expect $l \1#")
+          done
+          cat $d/js.txt $d/go.txt $d/java.txt
+        } > $d/raw.txt
+        awk -v json=$d/conformance.json -v md=$d/summary.md '
+          $1 == "case"   { ids[++n] = $2 }
+          $1 == "expect" { want[$2, $3] = 1 }
+          $1 == "result" { k = $2 SUBSEP $3; if ($4 == "fail") bad[k] = 1; else if ($4 == "pass") ok[k] = 1 }
+          END {
+            split("js go java", L, " ")
+            print "{" > json
+            print "| case | js | go | java |\n| --- | --- | --- | --- |" > md
+            for (i = 1; i <= n; i++) {
+              id = ids[i]; row = "| " id " |"; obj = ""
+              for (j = 1; j <= 3; j++) {
+                l = L[j]; k = l SUBSEP id
+                if (!((l, id) in want)) s = "n/a"
+                else if (k in bad) s = "fail"
+                else if (k in ok) s = "pass"
+                else s = "pending"
+                cnt[l, s]++
+                obj = obj (j > 1 ? ", " : "") "\"" l "\": \"" s "\""
+                row = row " " s " |"
+              }
+              print "  \"" id "\": {" obj "}" (i < n ? "," : "") > json
+              print row > md
+            }
+            print "}" > json
+            tot = "| **total** |"
+            for (j = 1; j <= 3; j++) {
+              l = L[j]
+              tot = tot " " cnt[l, "pass"] + 0 " pass, " cnt[l, "fail"] + 0 " fail, " cnt[l, "pending"] + 0 " pending, " cnt[l, "n/a"] + 0 " n/a |"
+            }
+            print tot > md
+          }' $d/raw.txt
+        echo "conformance:merge: wrote $d/conformance.json and $d/summary.md"
+        tail -1 $d/summary.md
+
+  conformance:gate:
+    desc: Engine-complete gate. Fails if any case is pending or fail for a language in FLDLINT_ENGINES (comma list, e.g. FLDLINT_ENGINES=js,go,java; unset or empty gates nothing). Run after conformance:matrix
+    cmds:
+      - |
+        set -e
+        rc=0
+        for l in $(echo "$FLDLINT_ENGINES" | tr ',' ' '); do
+          case "$l" in js|go|java) ;; *) echo "conformance:gate: unknown engine '$l' in FLDLINT_ENGINES" >&2; exit 1;; esac
+          if grep -E "\"$l\": \"(pending|fail)\"" tmp/conformance/conformance.json; then
+            echo "conformance:gate: $l has pending or failing cases" >&2; rc=1
+          fi
+        done
+        exit $rc
+
   workflows:test:
     desc: Table test for the CI change classifier, plus release-pipeline guards (heredoc syntax, config shape, prepare script, Release Please versions) and the Dependabot verifiers
     cmds:

@@ -48,6 +48,7 @@ Locally, `task check` runs `check:shared`, `check:go`, `check:js`, `java:lint` a
 | `task e2e:js`, `task e2e:java`, `task e2e` | JS and Java end-to-end scenarios (network; Java needs JDK 21), run by the `e2e` CI job; see [docs/e2e.md](docs/e2e.md) |
 | `task e2e:update` | Rewrites the expected files under `e2e/` from the observed tool output; review the diff |
 | `task bench` | Benchmarks for all three languages and one JSON report in `tmp/bench/report.json`; also `bench:go`, `bench:js`, `bench:java`, `bench:compare`. Not part of `task check` and never a PR gate; see [docs/performance.md](docs/performance.md) |
+| `task conformance:matrix` | Runs the JS, Go and Java fixture harnesses in report mode and writes `tmp/conformance/conformance.json` and `summary.md`; `task conformance:gate` (with `FLDLINT_ENGINES=js,go,java`) fails on pending or failing cases. Also `conformance:js`, `:go`, `:java`; not part of `task check` |
 | `task workflows:lint` | actionlint v1.7.12 (`go run`) and zizmor 1.33.1 (`uvx`, needs [uv](https://docs.astral.sh/uv/)) on `.github/workflows`; run by the `workflows` CI job, not part of `task check` |
 | `task lint` | `js:lint`, `go:lint` and `java:lint` |
 | `task test` | `js:test`, `go:test` and `java:test` |
@@ -59,6 +60,7 @@ CI (`.github/workflows/ci.yml`) classifies the changed paths (`.github/scripts/c
 - `check` (matrix of Node 22, 24 and 26; which checks are required is set by the repository ruleset, not by this file). The Node 22 leg (the 22.13.0 engines floor) runs `task check:shared` when `shared` is set, `task check:go` when `go` is set and `task check:js` when `js` is set. The Node 24 and 26 legs run `task check:node` when `js` is set. The job sets `FLDLINT_SKIP_JAVA=1` and has no JDK.
 - `java` (not required): `task java:lint java:test java:smoke`, gated by the `java` flag.
 - `e2e` (not required): `task e2e:js e2e:java`, gated by the `js` or `java` flag.
+- `conformance` (not required): `task conformance:matrix conformance:gate`, every language's fixture harness in report mode. The matrix (`pass`, `fail`, `pending`, `n/a` per case and language) goes to the job summary and `tmp/conformance/conformance.json` is uploaded. `n/a` means the case has no `expect.<lang>`; `pending` means it has one but the harness did not run it. `FLDLINT_ENGINES` lists the languages whose `pending` or `fail` cases fail the job. Gated by the go, js or java flag.
 - `golangci-plugin` (not required): `task go:plugin-smoke`, gated by the `go` flag.
 - `eslint-9`: `task js:test-eslint9` (ESLint 9 coverage for the plugin's peer range), when `js` is set.
 - `workflows`: `task workflows:lint`, when `workflows` is set; whether it is required is an owner decision.
