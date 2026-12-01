@@ -13,6 +13,7 @@ task corpus:js         # or corpus:go, corpus:java
 task corpus -- --only hello-go,ld-sample-app-go   # a subset (also after corpus:go etc.)
 task corpus:test       # unit tests of the pass/fail logic and the env allowlist (offline)
 task corpus:selftest   # apply-fix-then-build on local fixtures (see below)
+task corpus:ci         # run, summary, compare as the weekly workflow does (also corpus:run, corpus:summary, corpus:compare)
 task corpus:update     # re-run everything and rewrite spec/corpus-snapshot.json
 ```
 
@@ -68,7 +69,7 @@ only; zero rewrites is normal for most of the corpus.
 ## Pass / fail
 
 `run.mjs compare` (logic in `compare.mjs`, run by `task corpus`
-and the weekly workflow; unit-tested in `compare.test.mjs`) **fails** when:
+and the weekly workflow as `task corpus:compare`; unit-tested in `compare.test.mjs`) **fails** when:
 
 1. **A rewrite count rises.** For any repo and rule, `rewrites[rule]` is
    greater than in the committed snapshot, or a repo missing from the snapshot

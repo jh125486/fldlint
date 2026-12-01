@@ -584,7 +584,16 @@ func (e *Env) initCycle(v *types.Var, pos token.Pos) bool {
 		return false
 	}
 	var from []types.Object // objects of the top-level declaration holding the call
-	for _, d := range f.Decls {
+	// Top-level declarations are in source order and do not overlap: find the
+	// one holding pos by binary search instead of scanning every declaration
+	// for every call.
+	k, _ := slices.BinarySearchFunc(f.Decls, pos, func(d ast.Decl, p token.Pos) int {
+		if d.End() <= p {
+			return -1
+		}
+		return 1
+	})
+	for _, d := range f.Decls[k:min(k+1, len(f.Decls))] {
 		if d.Pos() > pos || pos >= d.End() {
 			continue
 		}
@@ -756,7 +765,10 @@ type fileFacts struct {
 
 // enclosing returns the call-to-innermost-enclosing-function map of the file,
 // built with one walk (cached per file) instead of a PathEnclosingInterval
-// search per call. Calls outside any function are absent.
+// search per call. Calls outside any function are absent. The map is keyed by
+// node identity: callers must look up the *ast.CallExpr of the file's own
+// tree, never a copy, or the enclosing function (and its context parameter) is
+// silently lost.
 func (e *Env) enclosing(file *ast.File) map[*ast.CallExpr]*ast.FuncType {
 	if m, ok := e.encl[file]; ok {
 		return m

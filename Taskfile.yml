@@ -11,6 +11,8 @@ vars:
   # Pinned workflow linters; CI and local both run these exact versions.
   ACTIONLINT: github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
   ZIZMOR: zizmor@1.33.1
+  # Pinned; must match docs/releasing.md and release-please-config.json (release-config.test.mjs checks).
+  RELEASE_PLEASE: release-please@17.6.0
 
 tasks:
   default:
@@ -321,6 +323,34 @@ tasks:
       - node scripts/corpus/run.mjs run --out tmp/corpus/result.json {{.CLI_ARGS}}
       - node scripts/corpus/run.mjs compare tmp/corpus/result.json
 
+  corpus:run:
+    desc: Run the corpus and write tmp/corpus/result.json without comparing (the weekly workflow's run step; extra args after --)
+    cmds:
+      - node scripts/corpus/run.mjs run --out tmp/corpus/result.json {{.CLI_ARGS}}
+
+  corpus:summary:
+    desc: Print the markdown summary of tmp/corpus/result.json against the snapshot; silent so stdout is only the summary ('task corpus:summary >> "$GITHUB_STEP_SUMMARY"')
+    silent: true
+    cmds:
+      - node scripts/corpus/run.mjs summary tmp/corpus/result.json
+
+  corpus:compare:
+    desc: Compare tmp/corpus/result.json with spec/corpus-snapshot.json; exits non-zero on a regression
+    cmds:
+      - node scripts/corpus/run.mjs compare tmp/corpus/result.json
+
+  corpus:ci:
+    deps: [js:install]
+    desc: Run the corpus, then summary, then compare, as the weekly workflow does (compare still runs after a failed run; the exit code is non-zero if either failed). The summary goes to $GITHUB_STEP_SUMMARY when set, else stdout. Removes a stale tmp/corpus/result.json first; installs the JS prerequisites first (corpus:run does not, the workflow runs npm ci itself)
+    cmds:
+      - |
+        status=0
+        rm -f tmp/corpus/result.json
+        task corpus:run -- {{.CLI_ARGS}} || status=$?
+        task corpus:summary >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}" || status=$?
+        task corpus:compare || status=$?
+        exit "$status"
+
   corpus:js:
     desc: Corpus, JS repos only (extra args after --, e.g. --only hello-node-server)
     deps: [js:install]
@@ -440,6 +470,137 @@ tasks:
     desc: Unit tests of the benchmark report helpers (node:test, offline)
     cmds:
       - node --test scripts/bench/*.test.mjs
+
+  conformance:js:
+    desc: Report mode, JS fixture conformance (core, eslint-plugin, codemod; vitest tap-flat), one run per package, as 'result js <case> <pass|fail|skip>' lines in tmp/conformance/js.txt and 'status <package> <exit code> <result lines>' lines in js.status. Never fails itself, conformance:check does
+    deps: [js:install]
+    cmds:
+      - mkdir -p tmp/conformance
+      - cd js && npm run build --silent
+      - |
+        set -u
+        d=tmp/conformance
+        : > $d/js.txt; : > $d/js.status
+        for p in @fldlint/core eslint-plugin-fldlint @fldlint/codemod; do
+          f=$d/js-$(echo "$p" | tr -c 'A-Za-z0-9\n' '-').tap
+          rc=0
+          (cd js && npm test --silent -w "$p" -- conformance codemod --reporter=tap-flat) > "$f" 2>&1 || rc=$?
+          # A fixture line reads '<ok|not ok> N - <file> > ... > fixtures/<rule>/<id>/case.yaml[ [parser]] > <title>[ # SKIP]'.
+          n=$(grep -E '^(not )?ok [0-9]+ - .* > fixtures/[^ ]+/case\.yaml' "$f" |
+            sed -E 's#^(not ok|ok) .* > fixtures/([^ ]+)/case\.yaml.*$#\1 \2 &#' |
+            awk '{ s = ($1 == "not") ? "fail" : ($0 ~ /# SKIP/ ? "skip" : "pass"); id = ($1 == "not") ? $3 : $2; print "result js " id " " s }' | tee -a $d/js.txt | wc -l | tr -d ' ')
+          echo "status js:$p $rc $n" >> $d/js.status
+        done
+        cat $d/js.status
+
+  conformance:go:
+    desc: Report mode, Go fixture conformance (go/conformance TestConformance, go test -v) as 'result go <case> <pass|fail|skip>' lines in tmp/conformance/go.txt and a 'status' line in go.status. Never fails itself, conformance:check does
+    cmds:
+      - mkdir -p tmp/conformance
+      - |
+        set -u
+        d=tmp/conformance
+        rc=0
+        (cd go && go test -count=1 -v -run 'TestConformance$' ./conformance) > $d/go.log 2>&1 || rc=$?
+        sed -nE 's#^ *--- (PASS|FAIL|SKIP): TestConformance/([^ ]+) .*#\1 \2#p' $d/go.log |
+          awk '{ print "result go " $2 " " tolower($1) }' > $d/go.txt
+        echo "status go $rc $(wc -l < $d/go.txt | tr -d ' ')" > $d/go.status
+        cat $d/go.status
+
+  conformance:java:
+    desc: Report mode, Java fixture conformance (ConformanceTest prints 'conformance-case java <case> <status>' lines) as 'result java <case> <pass|fail|skip>' lines in tmp/conformance/java.txt and a 'status' line in java.status (JDK 21; FLDLINT_SKIP_JAVA=1 skips and writes none). Never fails itself, conformance:check does
+    cmds:
+      - mkdir -p tmp/conformance
+      - |
+        set -u
+        d=tmp/conformance
+        : > $d/java.txt; : > $d/java.status
+        if [ "${FLDLINT_SKIP_JAVA:-}" = "1" ]; then echo "conformance:java skipped (FLDLINT_SKIP_JAVA=1)"; exit 0; fi
+        rc=0
+        (cd java && ./mvnw -B -q test -Dtest=ConformanceTest) > $d/java.log 2>&1 || rc=$?
+        sed -nE 's#^conformance-case java ([^ ]+) ([a-z]+)$#result java \1 \2#p' $d/java.log > $d/java.txt
+        echo "status java $rc $(wc -l < $d/java.txt | tr -d ' ')" > $d/java.status
+        cat $d/java.status
+
+  conformance:matrix:
+    desc: Run all three language harnesses in report mode (all always run, in sequence), write tmp/conformance/conformance.json (one object per case with js, go and java, each pass, fail, pending or n/a) and summary.md (for $GITHUB_STEP_SUMMARY), then fail if any harness exited non-zero, produced no results, or ran a case the spec marks n/a. n/a = no expect.<lang> in spec.json; pending = expected but the harness did not run it or skipped it. See also conformance:gate
+    cmds:
+      - task: conformance:js
+      - task: conformance:go
+      - task: conformance:java
+      - task: conformance:merge
+      - task: conformance:check
+
+  conformance:merge:
+    desc: Merge tmp/conformance/{js,go,java}.txt with the case list and the per-language expectations of spec/generated/spec.json (needs jq) into conformance.json and summary.md. Exits non-zero if a harness passed or failed a case the spec marks n/a for it
+    cmds:
+      - |
+        set -e
+        d=tmp/conformance
+        {
+          jq -r '.cases[] | "case \(.path)"' spec/generated/spec.json | LC_ALL=C sort
+          jq -r '.cases[] | .path as $p | .case.expect | keys[] | "expect \(.) \($p)"' spec/generated/spec.json
+          cat $d/js.txt $d/go.txt $d/java.txt
+        } > $d/raw.txt
+        awk -v json=$d/conformance.json -v md=$d/summary.md '
+          $1 == "case"   { ids[++n] = $2 }
+          $1 == "expect" { want[$2, $3] = 1 }
+          $1 == "result" { k = $2 SUBSEP $3; if ($4 == "fail") bad[k] = 1; else if ($4 == "pass") ok[k] = 1 }
+          END {
+            split("js go java", L, " ")
+            print "{" > json
+            print "| case | js | go | java |\n| --- | --- | --- | --- |" > md
+            for (i = 1; i <= n; i++) {
+              id = ids[i]; row = "| " id " |"; obj = ""
+              for (j = 1; j <= 3; j++) {
+                l = L[j]; k = l SUBSEP id
+                if (!((l, id) in want)) {
+                  s = "n/a"
+                  if ((k in bad) || (k in ok)) { print "conformance:merge: " l " ran " id " but the spec has no expect." l > "/dev/stderr"; err = 1 }
+                }
+                else if (k in bad) s = "fail"
+                else if (k in ok) s = "pass"
+                else s = "pending"
+                cnt[l, s]++
+                obj = obj (j > 1 ? ", " : "") "\"" l "\": \"" s "\""
+                row = row " " s " |"
+              }
+              print "  \"" id "\": {" obj "}" (i < n ? "," : "") > json
+              print row > md
+            }
+            print "}" > json
+            tot = "| **total** |"
+            for (j = 1; j <= 3; j++) {
+              l = L[j]
+              tot = tot " " cnt[l, "pass"] + 0 " pass, " cnt[l, "fail"] + 0 " fail, " cnt[l, "pending"] + 0 " pending, " cnt[l, "n/a"] + 0 " n/a |"
+            }
+            print tot > md
+            exit err
+          }' $d/raw.txt
+        echo "conformance:merge: wrote $d/conformance.json and $d/summary.md"
+        tail -1 $d/summary.md
+
+  conformance:check:
+    desc: Fail if any harness run recorded in tmp/conformance/*.status exited non-zero or produced no result lines (a missing or empty status means the harness did not run)
+    cmds:
+      - |
+        set -eu
+        cat tmp/conformance/js.status tmp/conformance/go.status tmp/conformance/java.status |
+          awk '$3 != 0 { print "conformance:check: " $2 " exited " $3 > "/dev/stderr"; bad = 1 } $4 == 0 { print "conformance:check: " $2 " produced no results" > "/dev/stderr"; bad = 1 } { n++ } END { if (n == 0) { print "conformance:check: no harness ran" > "/dev/stderr"; bad = 1 } exit bad }'
+
+  conformance:gate:
+    desc: Engine-complete gate. Fails if any case is pending or fail for a language in FLDLINT_ENGINES (comma list, e.g. FLDLINT_ENGINES=js,go,java; unset or empty gates nothing). Run after conformance:matrix
+    cmds:
+      - |
+        set -e
+        rc=0
+        for l in $(echo "$FLDLINT_ENGINES" | tr ',' ' '); do
+          case "$l" in js|go|java) ;; *) echo "conformance:gate: unknown engine '$l' in FLDLINT_ENGINES" >&2; exit 1;; esac
+          if grep -E "\"$l\": \"(pending|fail)\"" tmp/conformance/conformance.json; then
+            echo "conformance:gate: $l has pending or failing cases" >&2; rc=1
+          fi
+        done
+        exit $rc
 
   ci:classify:
     desc: Print CI scope flags for changes from a base ref to HEAD (pass the ref after --, or omit it to read paths from stdin)
@@ -639,6 +800,14 @@ tasks:
       - task: ci:classify:test
       - node --test .github/scripts/release-config.test.mjs
       - node --test .github/scripts/verify-action-pins.test.mjs .github/scripts/verify-pr-commits.test.mjs
+
+  release:prepare:
+    desc: Materialize the Release Please candidate for the current branch into the clean release worktree (reads GitHub, writes local files only; never releases). Needs FLDLINT_RELEASE_METADATA, a directory outside the worktree; see docs/releasing.md
+    preconditions:
+      - sh: test -n "$FLDLINT_RELEASE_METADATA"
+        msg: Set FLDLINT_RELEASE_METADATA to a directory outside the worktree (see docs/releasing.md)
+    cmds:
+      - npm exec --yes --package={{.RELEASE_PLEASE}} -- sh -c 'node .github/scripts/prepare-release-pr.cjs "$(command -v release-please)" "$FLDLINT_RELEASE_METADATA"'
 
   workflows:lint:
     desc: Test the change classifier, then lint .github/workflows with actionlint (go run) and zizmor (uvx, needs uv)
