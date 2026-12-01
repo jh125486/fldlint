@@ -54,12 +54,13 @@ turns on `go`, and any other file under `e2e/` turns on both `js` and `java`.
 | Go | `symlinks` | A symlinked file in a package and a symlinked directory |
 | JS | `mixed` | An npm workspace with TypeScript project references; `eslint` (exit 0), `--max-warnings 0` (exit 1), `--fix-dry-run`, `--fix`, `--fix` again; clients created in another file or package |
 | JS | `mixed-codemod` | The same rewrite through `npx codemod`, then again with nothing to change |
+| JS | `edge-codemod` | The codemod through `npx codemod` on the `edge` project: the host itself rejects the invalid-UTF-8 file (its read error is recorded) and leaves it untouched, the other files are processed |
 | JS | `mixed-fingerprints` | Fingerprints computed with `@fldlint/core` are stable across runs and unrelated edits; the shared baseline |
-| JS | `edge` | BOM, CRLF, long line, a syntax error, invalid UTF-8, a symlinked file and directory |
+| JS | `edge` | BOM, CRLF, long line, a syntax error, invalid UTF-8 (skipped, reported, left unchanged; see `spec/contracts/invalid-utf8.md`), a symlinked file and directory |
 | Java | `multi-module` | A three-module Maven build; `rewrite:dryRun` (patch and `LaunchDarklyUsage` datatable), `-DfailOnDryRunResults=true` (exit 1), `rewrite:run`, `mvn compile` after the run, the run again, a clean dry run |
 | Java | `multi-module-fingerprints` | Datatable fingerprints are stable across runs and unrelated edits |
 | Java | `edge` | CRLF and a very long line with non-ASCII text, with a compile after the run |
-| Java | `unbuildable` | BOM, invalid UTF-8 and a syntax error in a project that does not compile; the no-fork goals process the parseable files and report the other |
+| Java | `unbuildable` | BOM, invalid UTF-8 and a syntax error in a project that does not compile; the no-fork goals process the parseable files, skip the invalid-UTF-8 file untouched and report the syntax error |
 
 Not covered, with the reason:
 
@@ -85,7 +86,6 @@ review the diff.
 
 | Issue | Behaviour | Where it is recorded |
 |-------|-----------|----------------------|
-| #99 | JS and Java replace an invalid UTF-8 byte with U+FFFD in the fixed file | `e2e/js/edge/expected/fixed.tree/src/latin1.ts`, `e2e/java/unbuildable/expected/fixed.tree/src/main/java/e2e/edge/Latin1.java` and `e2e/java/unbuildable/expected/dry-run.patch` |
 | #101 | JS does not report a client imported from another file or package | `e2e/js/mixed/expected/eslint.txt` (no finding for `beta.ts` and `local.ts`) |
 
 ### Documented limitation: files with a BOM or CR get no fix (Go)

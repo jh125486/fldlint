@@ -1,5 +1,5 @@
 {
-  "description": "A UTF-8 BOM, CRLF line endings, a very long line with non-ASCII text before the call, a file with a syntax error, a file with invalid UTF-8, a symlinked file and a symlinked directory. Records current behaviour, not desired: the invalid UTF-8 byte becomes U+FFFD in the fixed file (#99).",
+  "description": "A UTF-8 BOM, CRLF line endings, a very long line with non-ASCII text before the call, a file with a syntax error, a file with invalid UTF-8, a symlinked file and a symlinked directory. The invalid UTF-8 file is reported once, left byte for byte unchanged, and gets no fixes (spec/contracts/invalid-utf8.md).",
   "steps": [
     {
       "name": "eslint",

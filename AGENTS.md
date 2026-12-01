@@ -20,7 +20,7 @@ does, see CONTRIBUTING.md).
 - `spec/`: shared source of truth.
   - `rules.yaml`, `schema/`, `fixtures/` (`case.yaml` per case), `probes/yaml/`
   - `contracts/`: output format, fingerprint, baseline, SARIF, placeholders,
-    exit codes, validation parity
+    exit codes, validation parity, invalid UTF-8
   - `generated/spec.json`: generated, committed
 - `docs/adr/`: accepted decisions (immutable; supersede, do not edit).
 

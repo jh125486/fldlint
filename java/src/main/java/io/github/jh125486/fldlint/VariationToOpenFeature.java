@@ -85,6 +85,12 @@ public abstract class VariationToOpenFeature extends Recipe {
     return new JavaIsoVisitor<ExecutionContext>() {
       @Override
       public J.CompilationUnit visitCompilationUnit(J.CompilationUnit cu, ExecutionContext ctx) {
+        // A file that is not valid UTF-8 is never modified (spec/contracts/invalid-utf8.md).
+        // Checked before visiting: maybeAddImport and maybeRemoveImport queue after-visits that
+        // would still rewrite the file if only the visit result were discarded.
+        if (InvalidUtf8.shouldSkip(cu, ctx)) {
+          return cu;
+        }
         String eol = LineEndings.styleOf(cu.printAll());
         Map<UUID, String> existing = LineEndings.importPrefixes(cu);
         J.CompilationUnit result = super.visitCompilationUnit(cu, ctx);

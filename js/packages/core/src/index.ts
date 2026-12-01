@@ -6,4 +6,5 @@ export { applyEdits, nonOverlapping } from "./edits.js";
 export { parseSource, type Parsed } from "./parse.js";
 export { analyze, rewrite, type Finding } from "./analyze.js";
 export { fingerprint, normalizePath, assignOccurrences, staticFingerprintKey, type FingerprintInput, type Positioned } from "./fingerprint.js";
+export { isValidUtf8, mayBeInvalidUtf8, INVALID_UTF8_MESSAGE, UNVERIFIED_UTF8_MESSAGE } from "./utf8.js";
 export { readBaseline, writeBaseline, parseBaseline, formatBaseline, BaselineError } from "./baseline.js";

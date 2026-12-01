@@ -1,0 +1,16 @@
+$ codemod
+exit: 0
+--- stdout
+Workflow completed in <t>s
+Workflow started <id>
+⏺ Rewrite TSX and JSX
+⏺ Rewrite TypeScript and JavaScript
+--- stderr
+
+
+  
+  [31mcodemod::cli::error[0m
+    [31m×[0m Failed to read file: stream did not contain valid UTF-8
+  src/syntax.ts  parse-error  could not analyze file, left unchanged: '}' expected.
+src/latin1.ts
+src/syntax.ts
