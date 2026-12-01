@@ -155,12 +155,29 @@ noisy run each on a busy laptop (read ratios, not absolute times):
 
 Guard factors (per call at 1000 over 100 calls, limit 3), before then after:
 one function 3.94 then 1.54, function per call 7.97 then 2.17. Both guards
-pass. What remains: with one function per call the factor is still above 2.
-The likely cause, not profiled further here, is the `types.Scope.Innermost`
-lookup each call still makes, which scans the children of the file scope (one
-per function); it is the next thing to look at if that layout matters. Real
-code with a few calls per function was never affected much. The guards never
-gate a pull request.
+pass. The remaining growth with one function per call was profiled afterwards
+(pprof on the 1000-call, one-function-per-call benchmark). `types.Scope.Innermost`
+was not the cause (about 2% of the samples). Two other costs were:
+
+- `planner.markNested` compared every rewrite with every other one in the file
+  (about 6% of the time at 1000 calls, quadratic, and visible in both layouts).
+  It now sorts the rewrites by start position and sweeps once.
+- `detect.(*Env).initCycle` scanned every top-level declaration of the file for
+  each call to find the one holding it (about 8%, which is what grew with the
+  number of functions). It now finds the declaration by binary search.
+
+Before and after of that follow-up, same machine, one noisy run each on a busy
+laptop (`BENCHTIME=100x task bench:go`; read ratios, not absolute times):
+
+| Layout | ns/call at 100 | ns/call at 1000 | guard factor |
+|--------|---------------:|----------------:|-------------:|
+| One function, before | 2,962 | 5,385 | 1.82 |
+| One function, after | 2,720 | 3,004 | 1.10 |
+| One function per call, before | 5,510 | 13,079 | 2.37 |
+| One function per call, after | 4,575 | 5,986 | 1.31 |
+
+Both layouts are now close to flat. Real code with a few calls per function was
+never affected much. The guards never gate a pull request.
 
 `sarif.Convert` (diagnostics read from memory, one source file per 100 diagnostics
 or all in one file):

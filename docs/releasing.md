@@ -89,8 +89,7 @@ Markdown on GitHub.
    ```sh
    metadata=$(mktemp -d)
    export FLDLINT_RELEASE_METADATA="$metadata"
-   npm exec --yes --package=release-please@17.6.0 -- sh -c \
-     'node .github/scripts/prepare-release-pr.cjs "$(command -v release-please)" "$FLDLINT_RELEASE_METADATA"'
+   task release:prepare
    git diff
    git status --short
    ```
