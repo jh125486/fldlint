@@ -145,7 +145,7 @@ tasks:
         set -u
         fuzztime="${FUZZTIME:-60s}"
         rm -rf tmp/fuzz; mkdir -p tmp/fuzz/failing
-        targets=$(grep -rHE --include='*_test.go' '^func Fuzz[A-Za-z0-9_]*\(' go | sed -E 's|^go/(.*)/[^/]+_test\.go:func (Fuzz[A-Za-z0-9_]*)\(.*|\1:\2|' | sort -u)
+        targets=$(grep -rHE --include='*_test.go' '^func Fuzz[A-Za-z0-9_]*\(' go | sed -E -e 's|^go/[^/]+_test\.go:func (Fuzz[A-Za-z0-9_]*)\(.*|.:\1|' -e 's|^go/(.*)/[^/]+_test\.go:func (Fuzz[A-Za-z0-9_]*)\(.*|\1:\2|' | sort -u)
         [ -n "$targets" ] || { echo "go:fuzz: no Fuzz targets found" >&2; exit 1; }
         {
           echo "### Go fuzzing ($fuzztime per target)"
@@ -154,9 +154,11 @@ tasks:
           echo "|---------|--------|--------|"
         } > tmp/fuzz/summary.md
         failed=0
+        ran=0
         for entry in $targets; do
           pkg=${entry%%:*}; tgt=${entry##*:}
           if [ -n "${FUZZ_ONLY:-}" ] && [ "$tgt" != "$FUZZ_ONLY" ]; then continue; fi
+          ran=$((ran + 1))
           echo "== $tgt ($pkg), $fuzztime"
           if (cd go && go test -run='^$' -fuzz="^$tgt\$" -fuzztime="$fuzztime" "./$pkg") > "tmp/fuzz/$tgt.log" 2>&1; then
             echo "| \`$pkg\` | \`$tgt\` | ok |" >> tmp/fuzz/summary.md
@@ -166,6 +168,7 @@ tasks:
             tail -n 40 "tmp/fuzz/$tgt.log"
           fi
         done
+        if [ "$ran" = 0 ]; then echo "go:fuzz: no target matches FUZZ_ONLY=${FUZZ_ONLY:-}" >&2; exit 1; fi
         # A failing input is minimised into go/<pkg>/testdata/fuzz/<Target>/ as a new,
         # untracked file; keep those as the artifact, and list them.
         for f in $(git ls-files --others --exclude-standard -- go | grep '/testdata/fuzz/' || true); do
@@ -400,6 +403,7 @@ tasks:
     cmds:
       - |
         set -u
+        command -v jq >/dev/null || { echo "bench:budget needs jq" >&2; exit 1; }
         report="${REPORT:-tmp/bench/report.json}"
         budgets=scripts/bench/budgets.json
         if [ ! -f "$report" ]; then echo "bench:budget: $report not found (run task bench first)" >&2; exit 1; fi
@@ -428,7 +432,7 @@ tasks:
             "",
             "\([$rows[] | select(.status == "OVER")] | length) over the limit, \([$rows[] | select(.status == "not measured")] | length) not measured, of \($rows | length) budgets.",
             ((.guards // [] | map(select(.ok == false))) as $g | if ($g | length) > 0 then "", "Scaling guards red: \($g | map(.name) | join(", "))" else empty end)
-        ' "$report" > "$out"
+        ' "$report" > "$out" || { echo "bench:budget: jq failed on $report" >&2; exit 1; }
         cat "$out"
         if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then cat "$out" >> "$GITHUB_STEP_SUMMARY"; fi
 

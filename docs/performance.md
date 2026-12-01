@@ -259,8 +259,8 @@ corpus-repository `dryRun` is not measured here: it needs a network clone;
 
 ## Budgets
 
-Budgets are about 2x the p50 of the benchmark, where p50 is the typical of the
-first baseline above and a second `task bench` run on the same machine (Apple
+Budgets are about 2x the recorded p50 (Go rows are means, JS and Java rows
+medians, as noted above), taken as the typical of the first baseline above and a second `task bench` run on the same machine (Apple
 M5 Pro, Darwin 27.2.0 arm64, Go 1.27.4, Node v26.13.1, OpenJDK 21). Both were
 single noisy runs on a laptop that was doing other work, so a budget is an
 order-of-magnitude tripwire, not a measurement. Only benchmarks that are not

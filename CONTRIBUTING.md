@@ -47,7 +47,7 @@ Locally, `task check` runs `check:shared`, `check:go`, `check:js`, `java:lint` a
 | `task e2e:go` | Go end-to-end scenarios (`e2e/go`, offline); also run by `task go:test`, so `task check` covers them |
 | `task e2e:js`, `task e2e:java`, `task e2e` | JS and Java end-to-end scenarios (network; Java needs JDK 21), run by the `e2e` CI job; see [docs/e2e.md](docs/e2e.md) |
 | `task e2e:update` | Rewrites the expected files under `e2e/` from the observed tool output; review the diff |
-| `task bench` | Benchmarks for all three languages and one JSON report in `tmp/bench/report.json`; also `bench:go`, `bench:js`, `bench:java`, `bench:compare`, `bench:budget` (compare a report with the budgets). Not part of `task check` and never a PR gate; see [docs/performance.md](docs/performance.md) |
+| `task bench` | Benchmarks for all three languages and one JSON report in `tmp/bench/report.json`; also `bench:go`, `bench:js`, `bench:java`, `bench:compare`, `bench:budget` (compare a report with the budgets; assumes `jq` is installed, as on `ubuntu-latest`). Not part of `task check` and never a PR gate; see [docs/performance.md](docs/performance.md) |
 | `task go:fuzz` | Fuzzes every Go `Fuzz` target (discovered from the test files), one `go test -fuzz` run per target per package, `FUZZTIME` each (default 60s). Run on a schedule by `fuzz.yml`, never on a pull request; a failing input lands in `tmp/fuzz/failing` |
 | `task workflows:lint` | actionlint v1.7.12 (`go run`) and zizmor 1.33.1 (`uvx`, needs [uv](https://docs.astral.sh/uv/)) on `.github/workflows`; run by the `workflows` CI job, not part of `task check` |
 | `task lint` | `js:lint`, `go:lint` and `java:lint` |
