@@ -70,3 +70,13 @@ file.
 | JS/TS ESLint plugin | One ESLint message from **each** enabled fldlint rule for the file (about a dozen with `recommended`), `messageId` `invalid-utf8`, no fix. Reporting from every rule means turning one rule off, or an inline `eslint-disable` of one rule, cannot hide the file. | Each message has its own rule's configured severity, like any other message: `warn` in `recommended` (exit `0` unless `--max-warnings` is exceeded; `--max-warnings 0` therefore fails on any such file), `error` fails the run. See [exit-codes.md](exit-codes.md). |
 | JS/TS codemod | Through the real host (`npx codemod`) the transform never sees the file: the host fails to read it (`Failed to read file: stream did not contain valid UTF-8`), prints that error, leaves the file untouched and still processes the other files; the run still exits `0` (recorded by the `edge-codemod` end-to-end scenario). The transform keeps a backstop for hosts that hand it decoded text: text containing U+FFFD is returned unchanged with one stdout line `file  invalid-utf8  <text>`, in the shape of its `parse-error` line. | The host's read error is not a fldlint diagnostic and does not change the run status. |
 | Java (OpenRewrite) | Every recipe skips the file and logs a warning naming it, once per file per run (the verdict is decided on the first sight of the file, before any recipe edits it, and reused by later recipes and cycles); `FindLaunchDarklyUsage` also adds a row to the `File diagnostics` data table. The warning goes through `java.util.logging`, not Maven's logger, so `-q` does not hide it. | Rewrite plugin conventions: a warning; the goal still succeeds and the file is absent from the patch. |
+
+## A module that is only read (JS/TS)
+
+The JS/TS ESLint plugin and codemod read other files to prove a client imported through
+a relative specifier ([ADR 013](../../docs/adr/013-js-relative-import-client-proof.md)).
+Such a module is only read, never analyzed for findings or modified, so it gets no
+diagnostic from the file that imports it. If its bytes are not valid UTF-8 (judged as
+above, a BOM is valid) it proves nothing: the importer's call is not detected, exactly
+as for a client the tool could not prove. The module gets its own `invalid-utf8`
+diagnostic when it is linted or processed itself.

@@ -58,6 +58,27 @@ That decision is made by `@fldlint/core`'s `plan()`, the same planner the
 codemod and CLI use. The legacy `launchdarkly-node-server-sdk` package is never
 rewritten.
 
+## Clients imported from another file
+
+A receiver imported through a **relative** specifier (`import { ldClient } from
+"./clients"`) is proven from the module it names, read from disk, with the same proof
+as an in-file client: a never-reassigned `const`/`let` initialized by the SDK's `init`,
+exported with `export const`, `export { x }`, `export { x as y }`, `export default x`
+or a relative re-export (`export { x } from`, one `export * from`). Resolution is
+relative only (`./x.js` finds `./x.ts`, directories find `index.*`): no `tsconfig`
+paths and no package names, so a client imported as `@scope/lib` is not detected.
+A module that cannot be read or parsed, is not valid UTF-8, or is in a re-export cycle
+proves nothing. Decision: [ADR 013](../../../docs/adr/013-js-relative-import-client-proof.md).
+
+**`eslint --cache`:** ESLint keys cached results on the linted file's content (and the config) only, so
+changing an imported module does not invalidate the importer's cached result. A fix is
+never taken from the cache (ESLint re-lints cached files that had messages when `--fix`
+is on), so a fix always follows the module as it is now. A cached *report* can be stale
+(a warning that would no longer appear, or a finding not yet shown) until the importer
+changes; run without `--cache`, or delete the cache file, after editing an imported
+module when exact reports matter. The plugin reads imported modules from disk, so an
+unsaved editor buffer of one is not seen.
+
 The LaunchDarkly client is left in place (an unused import or variable is
 yours to remove; under `--noUnusedLocals` TS6133 may flag it). Nested rewrites
 are resolved by ESLint's multipass fixing.

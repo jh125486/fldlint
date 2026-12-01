@@ -11,8 +11,11 @@ exit: 1
 <tmp>/project/packages/app/src/feature.ts
   8:16  warning  Flag key is not a static string [skip: dynamic-key]  fldlint/bool-variation
 
-✖ 3 problems (0 errors, 3 warnings)
-  0 errors and 2 warnings potentially fixable with the `--fix` option.
+<tmp>/project/packages/app/src/local.ts
+  7:16  warning  Migrate boolean flag "local-ui" to OpenFeature  fldlint/bool-variation
+
+✖ 4 problems (0 errors, 4 warnings)
+  0 errors and 3 warnings potentially fixable with the `--fix` option.
 
 --- stderr
 ESLint found too many warnings (maximum: 0).

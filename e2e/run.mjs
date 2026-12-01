@@ -211,7 +211,7 @@ async function fingerprintTool(work, argv) {
     const rel = relative(work, file).split("\\").join("/");
     let findings;
     try {
-      findings = core.analyze(readFileSync(file, "utf8"), rel);
+      findings = core.analyze(readFileSync(file, "utf8"), file, core.nodeModuleHost);
     } catch (e) {
       lines.push(`error ${rel} ${String(e.message).split("\n")[0]}`);
       continue;

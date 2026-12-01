@@ -26,6 +26,39 @@ const OPENFEATURE_PACKAGES: readonly string[] = ["@openfeature/server-sdk"];
 type Node = TSESTree.Node;
 type Expr = TSESTree.Node;
 
+/** Which SDK package created a proven client. `legacy` is never rewritten, only reported. */
+export type ClientKind = "current" | "legacy";
+
+/**
+ * Answers "is `importedName` of the module at `specifier` a proven LaunchDarkly
+ * client?" for a relative import (ADR 013). Absent: imports are never proven.
+ */
+export type ClientImports = (specifier: string, importedName: string) => ClientKind | undefined;
+
+/** A re-export: this module's `exported` name is `imported` of the module at `specifier`. */
+export interface ReExport {
+  exported: string;
+  specifier: string;
+  imported: string;
+}
+
+/** What a module exports, as far as one file alone can tell. */
+export interface ModuleExports {
+  /** Exported names whose local binding is proven to be an SDK client in this file. */
+  clients: Map<string, ClientKind>;
+  /** Every runtime export name written in this file (proven or not): they shadow `export *`. */
+  names: Set<string>;
+  /** `export { x } from "m"`, and `export { x }` of a relative import binding. */
+  reExports: ReExport[];
+  /** Specifiers of `export * from "m"`. */
+  stars: string[];
+}
+
+/** `./x`, `../x`, `.` or `..`: the only specifiers that are followed. */
+export function isRelativeSpecifier(s: string): boolean {
+  return s === "." || s === ".." || s.startsWith("./") || s.startsWith("../");
+}
+
 function isStringLiteral(n: Node | null | undefined): n is TSESTree.StringLiteral {
   return n?.type === AST_NODE_TYPES.Literal && typeof n.value === "string";
 }
@@ -48,6 +81,7 @@ class Detector {
     private readonly scopes: ScopeManager,
     private readonly source: string,
     private readonly visitorKeys: VisitorKeys = defaultVisitorKeys as unknown as VisitorKeys,
+    private readonly imports?: ClientImports,
   ) {
     for (const scope of scopes.scopes) for (const ref of scope.references) this.refs.set(ref.identifier, ref);
     this.comments = [...(ast.comments ?? [])].sort((a, b) => a.range[0] - b.range[0]);
@@ -199,9 +233,35 @@ class Detector {
     return decl.init;
   }
 
-  private ldClientKind(id: Node, callStart: number): "current" | "legacy" | undefined {
+  private ldClientKind(id: Node, callStart: number): ClientKind | undefined {
     const v = this.resolve(id);
-    if (!v || !this.declaredBefore(v, callStart)) return undefined;
+    if (!v) return undefined;
+    const def = Detector.singleDef(v);
+    if (def?.type === DefinitionType.ImportBinding) return this.importedClientKind(v, def);
+    return this.clientKindOf(v, callStart);
+  }
+
+  /**
+   * `import { x } from "./m"` / `import x from "./m"`: proven only when the host
+   * proved that export of `./m` is a client with the same proof as an in-file
+   * client (ADR 013). Type-only imports, namespace imports and non-relative
+   * specifiers are never proven.
+   */
+  private importedClientKind(v: Variable, def: Definition): ClientKind | undefined {
+    if (!this.imports || def.type !== DefinitionType.ImportBinding || isTypeOnlyImport(def)) return undefined;
+    const { node: spec, parent } = def;
+    if (parent?.type !== AST_NODE_TYPES.ImportDeclaration || !isRelativeSpecifier(parent.source.value)) return undefined;
+    // Defense in depth: an import binding cannot be assigned at runtime.
+    if (!Detector.neverReassigned(v)) return undefined;
+    if (spec.type === AST_NODE_TYPES.ImportDefaultSpecifier) return this.imports(parent.source.value, "default");
+    if (spec.type !== AST_NODE_TYPES.ImportSpecifier) return undefined;
+    const imported = propName(spec.imported);
+    return imported === undefined ? undefined : this.imports(parent.source.value, imported);
+  }
+
+  /** The in-file client proof for a variable, as seen from `pos`. */
+  private clientKindOf(v: Variable, pos: number): ClientKind | undefined {
+    if (!this.declaredBefore(v, pos)) return undefined;
     const init = this.simpleInit(v);
     if (init?.type !== AST_NODE_TYPES.CallExpression || init.optional) return undefined;
     if (this.isSdkExport(init.callee, LD_PACKAGES, "init")) return "current";
@@ -239,6 +299,65 @@ class Detector {
     // Different SwitchCases share one scope, but another case's declaration never ran (TDZ).
     const clause = this.parents.get(declaration);
     return !(clause?.type === AST_NODE_TYPES.SwitchCase && !(clause.range[0] <= pos && pos < clause.range[1]));
+  }
+
+  /**
+   * The module's exports, for the importer's proof (ADR 013). A client export is
+   * proven exactly like an in-file client: a never-reassigned `const`/`let`
+   * initialized by the SDK's `init`.
+   */
+  moduleExports(): ModuleExports {
+    this.link(this.ast);
+    const out: ModuleExports = { clients: new Map(), names: new Set(), reExports: [], stars: [] };
+    const moduleScope = this.scopes.scopes.find((s) => s.type === ScopeType.module);
+    const end = this.source.length;
+    const local = (exported: string, name: string): void => {
+      const v = moduleScope?.set.get(name);
+      if (!v) return;
+      const def = Detector.singleDef(v);
+      if (def?.type === DefinitionType.ImportBinding) {
+        // import { c } from "./m"; export { c };  is a re-export of m's `c`.
+        const { node: spec, parent } = def;
+        if (isTypeOnlyImport(def) || parent?.type !== AST_NODE_TYPES.ImportDeclaration || !isRelativeSpecifier(parent.source.value)) return;
+        const imported =
+          spec.type === AST_NODE_TYPES.ImportDefaultSpecifier ? "default" : spec.type === AST_NODE_TYPES.ImportSpecifier ? propName(spec.imported) : undefined;
+        if (imported !== undefined && Detector.neverReassigned(v)) out.reExports.push({ exported, specifier: parent.source.value, imported });
+        return;
+      }
+      const kind = this.clientKindOf(v, end);
+      if (kind) out.clients.set(exported, kind);
+    };
+    for (const node of this.ast.body) {
+      if (node.type === AST_NODE_TYPES.ExportNamedDeclaration) {
+        if (node.exportKind === "type") continue;
+        if (node.declaration) {
+          for (const v of this.scopes.getDeclaredVariables(node.declaration)) {
+            out.names.add(v.name);
+            local(v.name, v.name);
+          }
+          continue;
+        }
+        for (const spec of node.specifiers) {
+          if (spec.exportKind === "type") continue;
+          const exported = propName(spec.exported);
+          const name = propName(spec.local);
+          if (exported === undefined || name === undefined) continue;
+          out.names.add(exported);
+          if (node.source) out.reExports.push({ exported, specifier: node.source.value, imported: name });
+          else local(exported, name);
+        }
+      } else if (node.type === AST_NODE_TYPES.ExportAllDeclaration) {
+        if (node.exportKind === "type") continue;
+        if (node.exported) {
+          const ns = propName(node.exported);
+          if (ns !== undefined) out.names.add(ns);
+        } else out.stars.push(node.source.value);
+      } else if (node.type === AST_NODE_TYPES.ExportDefaultDeclaration) {
+        out.names.add("default");
+        if (node.declaration.type === AST_NODE_TYPES.Identifier) local("default", node.declaration.name);
+      }
+    }
+    return out;
   }
 
   private bindClient(callStart: number): ClientBinding {
@@ -547,8 +666,20 @@ function defaultType(n: Node | undefined): DefaultType {
  * `init`. `source` is the text `ast` was parsed from
  * (BOM already stripped, as ESLint does). `visitorKeys` should be the parser's
  * (`sourceCode.visitorKeys` in ESLint); when omitted it falls back to
- * `@typescript-eslint/visitor-keys`.
+ * `@typescript-eslint/visitor-keys`. `imports` (optional) proves clients imported
+ * through relative specifiers; without it an imported receiver is never proven.
  */
-export function detect(ast: TSESTree.Program, scopes: ScopeManager, source: string, visitorKeys?: VisitorKeys): CallSite[] {
-  return new Detector(ast, scopes, source, visitorKeys).run();
+export function detect(
+  ast: TSESTree.Program,
+  scopes: ScopeManager,
+  source: string,
+  visitorKeys?: VisitorKeys,
+  imports?: ClientImports,
+): CallSite[] {
+  return new Detector(ast, scopes, source, visitorKeys, imports).run();
+}
+
+/** What the module exports and which of those exports are proven SDK clients, from this file alone. */
+export function moduleExports(ast: TSESTree.Program, scopes: ScopeManager, source: string, visitorKeys?: VisitorKeys): ModuleExports {
+  return new Detector(ast, scopes, source, visitorKeys).moduleExports();
 }
