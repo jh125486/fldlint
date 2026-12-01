@@ -75,11 +75,12 @@ test("verify Taskfile defines exactly the two tasks and reads nothing else", () 
   assert.deepEqual(names, ["verify-commits", "verify-pins"]);
 });
 
-// Minimal reader for the job's steps: no YAML parser is available to the
-// workflows:test node tests without installing JS dependencies, and the
-// workflow only uses scalar keys, one level of `with:`/`env:` maps and `|`
-// blocks. Whole-line comments are skipped and trailing ` # ...` comments are
-// split off into `comments[key]`, so a comment can never satisfy an assertion.
+// Strict whitelist reader for the privileged job. No YAML parser is available
+// to the workflows:test node tests without installing JS dependencies, so this
+// reads only the shapes the job uses (`- key:` step starts, scalar keys, one
+// level of `with:`/`env:` maps, `|` blocks) and THROWS on any other non-blank,
+// non-comment line (flow style, merge keys, anchors, ...). Trailing ` # ...`
+// comments are split into `comments`, so a comment never satisfies an assertion.
 // Each step is {keys, with, env, comments}; `with` and `env` are null when absent.
 function readSteps(text) {
   const steps = [];
@@ -106,110 +107,156 @@ function readSteps(text) {
       entry(8, dash[1], dash[2] ?? "", cur.keys);
       continue;
     }
-    if (!cur) continue;
     if (block && (raw.trim() === "" || raw.search(/\S/) > block.indent)) {
       if (raw.trim() !== "") block.target[block.key] += `${raw.trim()}\n`;
       continue;
     }
     block = null;
     if (/^\s*#/.test(raw) || raw.trim() === "") continue;
-    if (/^ {0,5}\S/.test(raw)) { cur = null; continue; } // next job or top-level key
-    const key = /^ {8}(\w[\w-]*):(?: (.*))?$/.exec(raw);
+    const key = cur && /^ {8}(\w[\w-]*):(?: (.*))?$/.exec(raw);
     if (key) {
       map = null;
       if ((key[1] === "with" || key[1] === "env") && !key[2]) { map = key[1]; cur[map] = {}; }
       else entry(8, key[1], key[2] ?? "", cur.keys);
       continue;
     }
-    const nested = /^ {10}([\w-]+):(?: (.*))?$/.exec(raw);
-    if (nested && map) entry(10, nested[1], nested[2] ?? "", cur[map]);
+    const nested = cur && map && /^ {10}([\w-]+):(?: (.*))?$/.exec(raw);
+    if (nested) {
+      entry(10, nested[1], nested[2] ?? "", cur[map]);
+      continue;
+    }
+    throw new Error(`unrecognised workflow line (not in the reader's whitelist): ${raw}`);
   }
   return steps;
 }
 
-const stepNamed = (steps, name) => {
-  const found = steps.filter((s) => s.keys.name === name);
-  assert.equal(found.length, 1, `exactly one step named ${name}`);
-  return found[0];
-};
-const nameIndex = (steps, name) => steps.findIndex((s) => s.keys.name === name);
+// The auto-merge job: header keys (indent 4) and its steps.
+function readJob(text) {
+  const job = text.slice(text.indexOf("  auto-merge:\n"), text.indexOf("\n  disarm:"));
+  const at = job.indexOf("\n    steps:\n");
+  const header = [...job.slice(0, at).matchAll(/^ {4}([^\s#][^:\n]*):/gm)].map((m) => m[1]);
+  return { header, steps: readSteps(job.slice(at + "\n    steps:\n".length)) };
+}
 
-const ELIGIBLE = "steps.gate.outputs.eligible == 'true'";
-const BASE_REF = "${{ github.event.pull_request.base.sha }}";
-
-test("readSteps sees a block scalar, nested maps and trailing comments", () => {
-  const steps = readSteps(
-    ["jobs:", "  j:", "    steps:", "      - name: a", "        if: x # note", "        with:", "          ref: r", "        run: |", "          echo hi", "          echo there", "      # comment", "      - name: b", "        uses: o/r@" + A + " # v1.2.3"].join("\n"),
+test("readSteps reads the supported shapes and rejects everything else", () => {
+  const ok = readSteps(
+    ["      - name: a", "        if: x # note", "        with:", "          ref: r", "        run: |", "          echo hi", "          echo there", "      # comment", "      - name: b", "        uses: o/r@" + A + " # v1.2.3"].join("\n"),
   );
-  assert.equal(steps.length, 2);
-  assert.equal(steps[0].keys.if, "x");
-  assert.deepEqual(steps[0].with, { ref: "r" });
-  assert.equal(steps[0].keys.run, "echo hi\necho there\n");
-  assert.equal(steps[1].keys.uses, "o/r@" + A);
-  assert.equal(steps[1].comments.uses, "v1.2.3");
-  assert.equal(steps[0].comments.if, "note");
+  assert.equal(ok.length, 2);
+  assert.equal(ok[0].keys.if, "x");
+  assert.equal(ok[0].comments.if, "note");
+  assert.deepEqual(ok[0].with, { ref: "r" });
+  assert.equal(ok[0].keys.run, "echo hi\necho there\n");
+  assert.equal(ok[1].keys.uses, "o/r@" + A);
+  assert.equal(ok[1].comments.uses, "v1.2.3");
+  for (const bad of [
+    "      - {name: x, run: gh pr merge}",
+    "      - name: x\n        <<: {continue-on-error: true}",
+    "      - name: x\n        env: {GH_TOKEN: t}\n        shell: bash\n        - extra",
+    "      - name: x\n        with:\n          <<: *a",
+    "      - name: x\n        &anchor: y",
+  ]) {
+    assert.throws(() => readSteps(bad), /unrecognised workflow line/, bad);
+  }
 });
 
-test("dependabot-auto-merge.yml runs only the base-commit verify tasks", () => {
+const ELIGIBLE = "steps.gate.outputs.eligible == 'true'";
+const GH_TOKEN = "${{ secrets.GITHUB_TOKEN }}";
+// The complete, ordered step list of the privileged job. Any added, removed,
+// reordered or re-keyed step fails here. `uses` steps are compared by action
+// name only (a Dependabot SHA bump needs no test edit; the pin tests below
+// cover the SHAs). `run` and `if` strings are exact.
+const EXPECTED_STEPS = [
+  { name: "Fetch Dependabot metadata", id: "metadata", uses: "dependabot/fetch-metadata", with: { "github-token": GH_TOKEN } },
+  {
+    name: "Decide eligibility",
+    id: "gate",
+    env: {
+      UPDATE_TYPE: "${{ steps.metadata.outputs.update-type }}",
+      ECOSYSTEM: "${{ steps.metadata.outputs.package-ecosystem }}",
+      DEPS_JSON: "${{ steps.metadata.outputs.updated-dependencies-json }}",
+    },
+    run: "set -euo pipefail\neligible=false\nif [ \"$UPDATE_TYPE\" != \"version-update:semver-major\" ] \\\n&& [ -n \"$DEPS_JSON\" ] \\\n&& [ \"$(jq 'length' <<<\"$DEPS_JSON\")\" -gt 0 ] \\\n&& jq -e 'all(.[]; .updateType == \"version-update:semver-patch\" or .updateType == \"version-update:semver-minor\")' <<<\"$DEPS_JSON\" >/dev/null; then\neligible=true\nfi\necho \"eligible=$eligible\" >> \"$GITHUB_OUTPUT\"\necho \"pins=$([ \"$ECOSYSTEM\" = github_actions ] && echo true || echo false)\" >> \"$GITHUB_OUTPUT\"\n",
+  },
+  {
+    name: "Check out verification scripts",
+    if: ELIGIBLE,
+    uses: "actions/checkout",
+    with: {
+      ref: "${{ github.event.pull_request.base.sha }}",
+      "sparse-checkout": "/.github/Taskfile.verify.yml\n/.github/scripts/\n",
+      "sparse-checkout-cone-mode": "false",
+      "persist-credentials": "false",
+    },
+  },
+  { name: "Install Task", if: ELIGIBLE, uses: "arduino/setup-task", with: { version: "<version>" } },
+  {
+    name: "Verify the Task binary",
+    if: ELIGIBLE,
+    run: "set -euo pipefail\n# Task <version> linux_amd64 binary (task_linux_amd64.tar.gz)\necho \"<sha256>  $(command -v task)\" | sha256sum -c -\n",
+  },
+  {
+    name: "Verify every commit is a verified Dependabot commit",
+    if: ELIGIBLE,
+    env: { REPO: "${{ github.repository }}", PR_NUMBER: "${{ github.event.pull_request.number }}", GH_TOKEN },
+    run: 'set -euo pipefail\ngh api "repos/${REPO}/pulls/${PR_NUMBER}/commits" --paginate --slurp \\\n| task -t .github/Taskfile.verify.yml verify-commits\n',
+  },
+  {
+    name: "Verify action pins match upstream tags",
+    if: `${ELIGIBLE} && steps.gate.outputs.pins == 'true'`,
+    env: { PR_URL: "${{ github.event.pull_request.html_url }}", GH_TOKEN },
+    run: 'set -euo pipefail\ngh pr diff "$PR_URL" | task -t .github/Taskfile.verify.yml verify-pins\n',
+  },
+  {
+    name: "Enable squash auto-merge",
+    if: ELIGIBLE,
+    env: { PR_URL: "${{ github.event.pull_request.html_url }}", HEAD_SHA: "${{ github.event.pull_request.head.sha }}", GH_TOKEN },
+    run: 'gh pr merge --auto --squash --match-head-commit "$HEAD_SHA" "$PR_URL"',
+  },
+  {
+    name: "Disable auto-merge when ineligible or failed",
+    if: `failure() || steps.gate.outputs.eligible != 'true'`,
+    env: { PR_URL: "${{ github.event.pull_request.html_url }}", GH_TOKEN },
+    run: "gh pr merge --disable-auto \"$PR_URL\" || echo \"disable-auto returned an error; checking state\"\n# gh prints an empty line (not \"null\") for a JSON null, so test the\n# boolean and fail closed on anything but exactly \"true\".\noff=$(gh pr view \"$PR_URL\" --json autoMergeRequest --jq '.autoMergeRequest == null')\nif [ \"$off\" != \"true\" ]; then\necho \"::error::auto-merge is not confirmed off (got: '$off')\"\nexit 1\nfi\n",
+  },
+];
+
+test("dependabot-auto-merge.yml's privileged job is exactly the whitelisted steps", () => {
   const workflow = read(WORKFLOW);
   assert.doesNotMatch(workflow, /node \.github\//);
   assert.doesNotMatch(workflow, /\.github\/scripts\/verify-/);
-  const job = workflow.slice(workflow.indexOf("  auto-merge:"), workflow.indexOf("\n  disarm:"));
-  const steps = readSteps(job);
+  const { header, steps } = readJob(workflow);
+  // No `defaults` (a default shell would reach every step) or anything else.
+  assert.deepEqual(header, ["if", "runs-on", "timeout-minutes", "permissions"]);
 
-  const checkout = stepNamed(steps, "Check out verification scripts");
-  assert.equal(checkout.keys.if, ELIGIBLE);
-  assert.match(checkout.keys.uses, /^actions\/checkout@[0-9a-f]{40}$/);
-  assert.deepEqual(checkout.with, {
-    ref: BASE_REF,
-    "sparse-checkout": "/.github/Taskfile.verify.yml\n/.github/scripts/\n",
-    "sparse-checkout-cone-mode": "false",
-    "persist-credentials": "false",
+  const actual = steps.map((s) => {
+    const { name, id, if: cond, uses, run, ...rest } = s.keys;
+    assert.deepEqual(Object.keys(rest), [], `unexpected keys on step ${name}`);
+    return {
+      name,
+      ...(id !== undefined && { id }),
+      ...(cond !== undefined && { if: cond }),
+      ...(uses !== undefined && { uses: uses.replace(/@[0-9a-f]{40}$/, "") }),
+      ...(s.with && { with: name === "Install Task" ? { version: s.with.version.replace(/^\d+\.\d+\.\d+$/, "<version>") } : s.with }),
+      ...(s.env && { env: s.env }),
+      ...(run !== undefined && {
+        run: name === "Verify the Task binary" ? run.replace(/Task \d+\.\d+\.\d+/, "Task <version>").replace(/"[0-9a-f]{64} /, '"<sha256> ') : run,
+      }),
+    };
   });
-
-  const verify = [
-    ["Verify every commit is a verified Dependabot commit", ELIGIBLE, "verify-commits", "gh api \"repos/${REPO}/pulls/${PR_NUMBER}/commits\" --paginate --slurp \\\n| task -t .github/Taskfile.verify.yml verify-commits\n"],
-    ["Verify action pins match upstream tags", `${ELIGIBLE} && steps.gate.outputs.pins == 'true'`, "verify-pins", "gh pr diff \"$PR_URL\" | task -t .github/Taskfile.verify.yml verify-pins\n"],
-  ];
-  for (const [name, cond, , tail] of verify) {
-    const s = stepNamed(steps, name);
-    assert.equal(s.keys.if, cond);
-    assert.equal(s.keys["continue-on-error"], undefined);
-    assert.equal(s.keys.shell, undefined);
-    assert.equal(s.keys.run, `set -euo pipefail\n${tail}`);
-    assert.doesNotMatch(s.keys.run, /\|\||;|&&/);
-  }
-
-  const order = [
-    "Check out verification scripts",
-    "Install Task",
-    "Verify the Task binary",
-    "Verify every commit is a verified Dependabot commit",
-    "Verify action pins match upstream tags",
-    "Enable squash auto-merge",
-  ].map((n) => nameIndex(steps, n));
-  assert.ok(order.every((i, k) => i >= 0 && (k === 0 || i > order[k - 1])), `step order ${order}`);
-  assert.equal(stepNamed(steps, "Enable squash auto-merge").keys["continue-on-error"], undefined);
+  assert.deepEqual(actual, EXPECTED_STEPS);
+  for (const s of steps.filter((x) => x.keys.uses)) assert.match(s.keys.uses, /@[0-9a-f]{40}$/);
 });
 
-test("setup-task is pinned like ci.yml, has no env or token, and its binary hash is checked", () => {
+test("setup-task is pinned like ci.yml and its binary hash matches the installed version", () => {
   const pin = /uses: (arduino\/setup-task@[0-9a-f]{40} # v[\d.]+)/;
   const ci = read(".github/workflows/ci.yml").match(pin)?.[1];
-  const workflow = read(WORKFLOW);
-  const steps = readSteps(workflow.slice(workflow.indexOf("  auto-merge:"), workflow.indexOf("\n  disarm:")));
-  const install = stepNamed(steps, "Install Task");
+  const { steps } = readJob(read(WORKFLOW));
+  const install = steps.find((s) => s.keys.name === "Install Task");
   assert.equal(`${install.keys.uses} # ${install.comments.uses}`, ci);
-  assert.equal(install.keys.if, ELIGIBLE);
-  assert.equal(install.env, null);
-  assert.equal(install.keys["continue-on-error"], undefined);
-  assert.deepEqual(Object.keys(install.with), ["version"]);
   assert.match(install.with.version, /^\d+\.\d+\.\d+$/);
-
-  const check = stepNamed(steps, "Verify the Task binary");
-  assert.equal(check.keys.if, ELIGIBLE);
-  assert.equal(check.keys["continue-on-error"], undefined);
-  assert.equal(check.env, null);
-  const m = /^set -euo pipefail\n# Task (\d+\.\d+\.\d+) linux_amd64 binary \(task_linux_amd64\.tar\.gz\)\necho "([0-9a-f]{64})  \$\(command -v task\)" \| sha256sum -c -\n$/.exec(check.keys.run);
+  const check = steps.find((s) => s.keys.name === "Verify the Task binary");
+  const m = /^set -euo pipefail\n# Task (\d+\.\d+\.\d+) linux_amd64 binary \(task_linux_amd64\.tar\.gz\)\necho "[0-9a-f]{64}  \$\(command -v task\)" \| sha256sum -c -\n$/.exec(check.keys.run);
   assert.ok(m, `hash step shape: ${check.keys.run}`);
   assert.equal(m[1], install.with.version, "the hash comment names the installed Task version");
 });

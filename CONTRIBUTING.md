@@ -137,6 +137,8 @@ protects against that: the job runs only for Dependabot as event sender
 verified Dependabot commit, and the ruleset gates the merge. `arduino/setup-task`
 is now a third action Dependabot can bump inside that job (with
 `actions/checkout` and `dependabot/fetch-metadata`).
+`verify-pins` also cannot catch a compromised upstream tag: the bumped pin would
+match that tag.
 
 Bumping Task in `dependabot-auto-merge.yml`: change `version:` of the setup-task
 step and the sha256 in the "Verify the Task binary" step together. Download
