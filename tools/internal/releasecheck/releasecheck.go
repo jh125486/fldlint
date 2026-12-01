@@ -193,6 +193,18 @@ func truthy(v any) bool {
 	}
 }
 
+// optionalArray returns v as an array; absent (null) is empty, any other type is an error.
+func optionalArray(v any, what string) ([]any, error) {
+	if v == nil {
+		return nil, nil
+	}
+	a, ok := v.([]any)
+	if !ok {
+		return nil, fmt.Errorf("%s must be an array", what)
+	}
+	return a, nil
+}
+
 func str(v any) string {
 	s, _ := v.(string)
 	return s
@@ -209,6 +221,9 @@ func CheckConfig(configJSON, manifestJSON []byte) error {
 	var manifest map[string]any
 	if err := json.Unmarshal(manifestJSON, &manifest); err != nil {
 		return err
+	}
+	if config == nil || manifest == nil {
+		return errors.New("config and manifest must be JSON objects")
 	}
 	if !schemaRe.MatchString(str(config["$schema"])) {
 		return fmt.Errorf("$schema %v does not match the release-please schema URL", config["$schema"])
@@ -233,14 +248,17 @@ func CheckConfig(configJSON, manifestJSON []byte) error {
 		}
 		component, _ := json.Marshal(pkg["component"])
 		components = append(components, string(component))
-		extras, _ := pkg["extra-files"].([]any)
+		extras, err := optionalArray(pkg["extra-files"], path+" extra-files")
+		if err != nil {
+			return err
+		}
 		for _, e := range extras {
 			extra, _ := e.(map[string]any)
 			if !truthy(extra["type"]) || !truthy(extra["path"]) {
 				return fmt.Errorf("%s extra-file needs type and path", path)
 			}
 			if slices.Contains([]string{"json", "yaml", "toml"}, str(extra["type"])) && !strings.HasPrefix(str(extra["jsonpath"]), "$.") {
-				return fmt.Errorf("%s %v: jsonpath must start with $.", path, extra["path"])
+				return fmt.Errorf("%s %v: jsonpath must start with a dollar and dot", path, extra["path"])
 			}
 		}
 	}
@@ -249,13 +267,19 @@ func CheckConfig(configJSON, manifestJSON []byte) error {
 	if len(slices.Compact(unique)) != len(components) {
 		return errors.New("components must be unique")
 	}
-	plugins, _ := config["plugins"].([]any)
+	plugins, err := optionalArray(config["plugins"], "plugins")
+	if err != nil {
+		return err
+	}
 	for _, p := range plugins {
 		plugin, _ := p.(map[string]any)
 		if plugin["type"] != "linked-versions" {
 			continue
 		}
-		linked, _ := plugin["components"].([]any)
+		linked, ok := plugin["components"].([]any)
+		if !ok {
+			return errors.New("linked-versions plugin needs a components array")
+		}
 		for _, c := range linked {
 			encoded, _ := json.Marshal(c)
 			if !slices.Contains(components, string(encoded)) {
@@ -302,7 +326,7 @@ func CheckVersions(in Versions, actionVersion, cliVersion string) error {
 	}
 	task := regexp.MustCompile(`RELEASE_PLEASE: release-please@` + regexp.QuoteMeta(cliVersion) + `\s`)
 	if !task.MatchString(in.Taskfile) {
-		return fmt.Errorf("Taskfile.yml RELEASE_PLEASE is not release-please@%s", cliVersion)
+		return fmt.Errorf("the Taskfile RELEASE_PLEASE is not release-please@%s", cliVersion)
 	}
 	return nil
 }

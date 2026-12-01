@@ -161,6 +161,11 @@ func TestCheckConfig(t *testing.T) {
 		{"linked component missing", strings.Replace(goodConfig, `["a","b"]`, `["a","c"]`, 1), `{}`, "linked component c"},
 		{"manifest path not in config", goodConfig, `{"zzz":"1.0.0"}`, "in manifest but not in config"},
 		{"invalid json", `{`, `{}`, "unexpected end"},
+		{"null manifest", goodConfig, `null`, "must be JSON objects"},
+		{"null config", `null`, `{}`, "must be JSON objects"},
+		{"linked-versions without components", strings.Replace(goodConfig, `"components":["a","b"]`, `"x":1`, 1), `{}`, "needs a components array"},
+		{"extra-files as object", strings.Replace(goodConfig, `"extra-files":[{"type":"json","path":"/p.json","jsonpath":"$.x"}]`, `"extra-files":{}`, 1), `{}`, "extra-files must be an array"},
+		{"plugins as object", strings.Replace(goodConfig, `"plugins":[{"type":"linked-versions","components":["a","b"]}]`, `"plugins":{}`, 1), `{}`, "plugins must be an array"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -193,8 +198,8 @@ func TestCheckVersions(t *testing.T) {
 		{"schema", func(v *releasecheck.Versions) { v.Config = strings.Replace(v.Config, "17.6.0", "17.5.0", 1) }, "schema URL"},
 		{"docs missing", func(v *releasecheck.Versions) { v.Docs = "nothing\n" }, "should pin"},
 		{"docs drift", func(v *releasecheck.Versions) { v.Docs += "release-please@17.5.0\n" }, "17.5.0"},
-		{"taskfile", func(v *releasecheck.Versions) { v.Taskfile = "  RELEASE_PLEASE: release-please@17.5.0\n" }, "Taskfile.yml"},
-		{"taskfile needs a separator", func(v *releasecheck.Versions) { v.Taskfile = "RELEASE_PLEASE: release-please@17.6.0" }, "Taskfile.yml"},
+		{"taskfile", func(v *releasecheck.Versions) { v.Taskfile = "  RELEASE_PLEASE: release-please@17.5.0\n" }, "the Taskfile"},
+		{"taskfile needs a separator", func(v *releasecheck.Versions) { v.Taskfile = "RELEASE_PLEASE: release-please@17.6.0" }, "the Taskfile"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -108,7 +108,10 @@ const { realpathSync, writeFileSync } = require('node:fs');
   const changes = await github.buildChangeSet(candidate.updates, 'main');
   writeFileSync(out, JSON.stringify({
     found: true,
-    files: [...changes].map(([path, change]) => [path, change.content]),
+    files: [...changes].map(([path, change]) => {
+      if (typeof change.content !== 'string') throw new Error('The release candidate has no string content for ' + path);
+      return [path, change.content];
+    }),
     title: candidate.title.toString(),
     body: candidate.body.toString(),
     labels: candidate.labels,
@@ -207,7 +210,7 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	defer func() { _ = os.RemoveAll(scratch) }()
 	result := filepath.Join(scratch, "candidate.json")
-	if err := node(ctx, "-e", candidateScript, releasePleaseBin, branch, Repository, result); err != nil {
+	if err := node(ctx, "-e", candidateScript, "--", releasePleaseBin, branch, Repository, result); err != nil {
 		return err
 	}
 	raw, err := os.ReadFile(result) //nolint:gosec // G304: a file this process just had node write
@@ -261,14 +264,19 @@ func Run(ctx context.Context, opts Options) error {
 
 // realpath resolves symlinks, reporting a missing path like Node's realpathSync.
 func realpath(p string) (string, error) {
-	r, err := filepath.EvalSymlinks(p)
+	// Absolute first: Node resolves "." against the physical cwd, not $PWD.
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return "", err
+	}
+	r, err := filepath.EvalSymlinks(abs)
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", fmt.Errorf("ENOENT: no such file or directory, lstat '%s'", firstMissing(p))
 	}
 	if err != nil {
 		return "", err
 	}
-	return filepath.Abs(r)
+	return r, nil
 }
 
 // firstMissing returns the shortest prefix of p that does not exist, which is

@@ -55,10 +55,12 @@ linters:
       # Failure messages are the contract of the programs ported from Node (exact
       # stderr text, capitalized and punctuated), so staticcheck's error-string
       # style check does not apply.
-      - linters:
+      - path: internal/releaseprep/
+        linters:
           - staticcheck
         text: "ST1005"
-      - linters:
+      - path: internal/releaseprep/
+        linters:
           - revive
         text: "error-strings"
 
