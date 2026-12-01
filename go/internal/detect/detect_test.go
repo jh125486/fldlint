@@ -140,7 +140,11 @@ func TestMethod(t *testing.T) {
 // TestEnv_Site checks the collected facts (see the probe's want comments).
 func TestEnv_Site(t *testing.T) {
 	t.Parallel()
-	analysistest.Run(t, testdata(t), probe, "detectprobe", "detectalias")
+	// detectcache has two files, functions of several shapes (generic, method,
+	// literal, defer and go calls, a client parameter, a captured client) and
+	// shadowed, ambiguous and late declarations; detectcachetwo names its
+	// client differently, so a cache shared between packages would show.
+	analysistest.Run(t, testdata(t), probe, "detectprobe", "detectalias", "detectcache", "detectcachetwo")
 	// Report-only rules have a key too; the bulk rule and keys that are
 	// dynamic or not valid UTF-8 have none.
 	analysistest.Run(t, testdata(t), keyProbe, "detectkey")
