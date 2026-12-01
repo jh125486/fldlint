@@ -11,6 +11,8 @@ vars:
   # Pinned workflow linters; CI and local both run these exact versions.
   ACTIONLINT: github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
   ZIZMOR: zizmor@1.33.1
+  # Pinned; must match docs/releasing.md and release-please-config.json (release-config.test.mjs checks).
+  RELEASE_PLEASE: release-please@17.6.0
 
 tasks:
   default:
@@ -556,6 +558,14 @@ tasks:
       - task: ci:classify:test
       - node --test .github/scripts/release-config.test.mjs
       - node --test .github/scripts/verify-action-pins.test.mjs .github/scripts/verify-pr-commits.test.mjs
+
+  release:prepare:
+    desc: Materialize the Release Please candidate for the current branch into the clean release worktree (reads GitHub, writes local files only; never releases). Needs FLDLINT_RELEASE_METADATA, a directory outside the worktree; see docs/releasing.md
+    preconditions:
+      - sh: test -n "$FLDLINT_RELEASE_METADATA"
+        msg: Set FLDLINT_RELEASE_METADATA to a directory outside the worktree (see docs/releasing.md)
+    cmds:
+      - npm exec --yes --package={{.RELEASE_PLEASE}} -- sh -c 'node .github/scripts/prepare-release-pr.cjs "$(command -v release-please)" "$FLDLINT_RELEASE_METADATA"'
 
   workflows:lint:
     desc: Test the change classifier, then lint .github/workflows with actionlint (go run) and zizmor (uvx, needs uv)
