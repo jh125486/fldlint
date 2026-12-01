@@ -97,9 +97,9 @@ nothing for major bumps, for updates whose type cannot be determined, or for any
 non-Dependabot PR; those go to the owner.
 
 Before requesting auto-merge it checks that every commit on the PR is authored
-by Dependabot and has a verified signature (`task verify-commits` from `.github/Taskfile.verify.yml`;
+by Dependabot and has a verified signature (`task -t .github/Taskfile.verify.yml verify-commits`;
 `dependabot/fetch-metadata` only looks at the first commit). For GitHub Actions
-bumps it also checks (`task verify-pins`) that each changed
+bumps it also checks (`task -t .github/Taskfile.verify.yml verify-pins`) that each changed
 `uses: owner/repo@<sha> # vX.Y.Z` line pins the full commit SHA that the
 upstream tag points at. If a later run finds the PR ineligible or a check fails,
 the workflow disables auto-merge again. The privileged job runs both checks
