@@ -138,6 +138,48 @@ tasks:
       - cd go && go test -race $(go list ./... | grep -v '/e2e$')
       - cd go && go test -race -count=1 ./e2e
 
+  go:fuzz:
+    desc: Fuzz every Go Fuzz target for FUZZTIME (default 60s), one go test -fuzz invocation per target per package; targets are discovered from the *_test.go files. Scheduled only (fuzz.yml), never a PR gate; a failing input is copied to tmp/fuzz/failing and listed in tmp/fuzz/summary.md. FUZZ_ONLY=<Target> limits it to one target
+    cmds:
+      - |
+        set -u
+        fuzztime="${FUZZTIME:-60s}"
+        rm -rf tmp/fuzz; mkdir -p tmp/fuzz/failing
+        targets=$(grep -rHE --include='*_test.go' '^func Fuzz[A-Za-z0-9_]*\(' go | sed -E 's|^go/(.*)/[^/]+_test\.go:func (Fuzz[A-Za-z0-9_]*)\(.*|\1:\2|' | sort -u)
+        [ -n "$targets" ] || { echo "go:fuzz: no Fuzz targets found" >&2; exit 1; }
+        {
+          echo "### Go fuzzing ($fuzztime per target)"
+          echo
+          echo "| Package | Target | Result |"
+          echo "|---------|--------|--------|"
+        } > tmp/fuzz/summary.md
+        failed=0
+        for entry in $targets; do
+          pkg=${entry%%:*}; tgt=${entry##*:}
+          if [ -n "${FUZZ_ONLY:-}" ] && [ "$tgt" != "$FUZZ_ONLY" ]; then continue; fi
+          echo "== $tgt ($pkg), $fuzztime"
+          if (cd go && go test -run='^$' -fuzz="^$tgt\$" -fuzztime="$fuzztime" "./$pkg") > "tmp/fuzz/$tgt.log" 2>&1; then
+            echo "| \`$pkg\` | \`$tgt\` | ok |" >> tmp/fuzz/summary.md
+          else
+            failed=1
+            echo "| \`$pkg\` | \`$tgt\` | **FAILED** (see tmp/fuzz/$tgt.log) |" >> tmp/fuzz/summary.md
+            tail -n 40 "tmp/fuzz/$tgt.log"
+          fi
+        done
+        # A failing input is minimised into go/<pkg>/testdata/fuzz/<Target>/ as a new,
+        # untracked file; keep those as the artifact, and list them.
+        for f in $(git ls-files --others --exclude-standard -- go | grep '/testdata/fuzz/' || true); do
+          mkdir -p "tmp/fuzz/failing/$(dirname "$f")"; cp "$f" "tmp/fuzz/failing/$f"
+          echo "new fuzz input: $f"
+        done
+        n=$(find tmp/fuzz/failing -type f | wc -l | tr -d ' ')
+        if [ "$n" != 0 ]; then
+          { echo; echo "$n failing input(s) saved (artifact fuzz-result, tmp/fuzz/failing). Add them under the same path in testdata/fuzz with a fix:"; echo; (cd tmp/fuzz/failing && find . -type f | sed 's|^\./|- |'); } >> tmp/fuzz/summary.md
+        fi
+        cat tmp/fuzz/summary.md
+        if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then cat tmp/fuzz/summary.md >> "$GITHUB_STEP_SUMMARY"; fi
+        exit "$failed"
+
   go:lint:
     desc: Run golangci-lint (pinned v2.15.0 via go run)
     cmds:
@@ -352,6 +394,43 @@ tasks:
     desc: Compare two reports, 'task bench:compare -- before.json after.json' (after/before above 1 is slower)
     cmds:
       - node scripts/bench/compare.mjs {{.CLI_ARGS}}
+
+  bench:budget:
+    desc: Compare a bench report (REPORT, default tmp/bench/report.json) with the budgets in scripts/bench/budgets.json (BENCH_TOLERANCE overrides the file's factor) and print a Markdown summary, also to $GITHUB_STEP_SUMMARY. Informational, it never fails on a slow result, so it can never gate a PR
+    cmds:
+      - |
+        set -u
+        report="${REPORT:-tmp/bench/report.json}"
+        budgets=scripts/bench/budgets.json
+        if [ ! -f "$report" ]; then echo "bench:budget: $report not found (run task bench first)" >&2; exit 1; fi
+        out=tmp/bench/budget-summary.md
+        mkdir -p tmp/bench
+        jq -r --slurpfile b "$budgets" --arg tol "${BENCH_TOLERANCE:-}" '
+          def ms: if . >= 1e9 then "\(. / 1e9 * 100 | round / 100) s" elif . >= 1e6 then "\(. / 1e6 * 100 | round / 100) ms" elif . >= 1e3 then "\(. / 1e3 * 100 | round / 100) us" else "\(. | round) ns" end;
+          ($b[0]) as $cfg
+          | (if $tol == "" then $cfg.tolerance else ($tol | tonumber) end) as $t
+          | (reduce .results[] as $r ({}; .[$r.name] = $r.ns_per_op)) as $m
+          | [ $cfg.budgets | to_entries[]
+              | .key as $n | .value as $bud | $m[$n] as $got
+              | { n: $n, bud: $bud, got: $got,
+                  status: (if $got == null then "not measured"
+                           elif $got > $bud * $t then "OVER"
+                           elif $got > $bud then "above budget, within tolerance"
+                           else "ok" end) } ] as $rows
+          | "### Benchmark budgets (tolerance \($t)x; informational, never a gate)",
+            "",
+            "Measured on \(.meta.environments // {} | to_entries | map("\(.key): \(.value.machine.cpu // "?")") | join("; ")).",
+            "Budgets were set at about 2x the p50 measured on a different machine, so a shared runner can legitimately read slower.",
+            "",
+            "| Benchmark | Measured | Budget | Limit | Status |",
+            "|-----------|---------:|-------:|------:|--------|",
+            ($rows[] | "| `\(.n)` | \(if .got == null then "-" else (.got | ms) end) | \(.bud | ms) | \(.bud * $t | ms) | \(.status) |"),
+            "",
+            "\([$rows[] | select(.status == "OVER")] | length) over the limit, \([$rows[] | select(.status == "not measured")] | length) not measured, of \($rows | length) budgets.",
+            ((.guards // [] | map(select(.ok == false))) as $g | if ($g | length) > 0 then "", "Scaling guards red: \($g | map(.name) | join(", "))" else empty end)
+        ' "$report" > "$out"
+        cat "$out"
+        if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then cat "$out" >> "$GITHUB_STEP_SUMMARY"; fi
 
   bench:test:
     desc: Unit tests of the benchmark report helpers (node:test, offline)
