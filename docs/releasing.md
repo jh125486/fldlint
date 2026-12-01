@@ -94,6 +94,11 @@ Markdown on GitHub.
    git status --short
    ```
 
+   The task builds the Go program `tools/cmd/prepare-release-pr` (needs Go
+   and Node) and runs it under the pinned Release Please. `task workflows:test`
+   checks that the pins in this file, the Taskfile, the config schema URL and
+   the action agree.
+
    Review the changelogs, versions, dependency pins and lockfile before
    committing. On the first run, ensure the labels in `"$metadata/labels"`
    exist on GitHub. Preserve the generated title, branch name, body and labels
