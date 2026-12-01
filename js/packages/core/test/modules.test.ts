@@ -144,6 +144,21 @@ describe("not proven (no finding)", () => {
     { name: "a namespace import (receiver is not an identifier)", importer: importer(`import * as m from "./m";`, "m.c"), files: { "/p/m.ts": `${LD}export const c = init("k");` } },
     { name: "a package specifier", importer: importer(`import { c } from "@e2e/lib";`), files: { "/p/m.ts": `${LD}export const c = init("k");` } },
     { name: "an absolute specifier", importer: importer(`import { c } from "/p/m";`), files: { "/p/m.ts": `${LD}export const c = init("k");` } },
+    {
+      name: "a re-export from a package name that matches an adjacent file",
+      importer: importer(`import { c } from "./m";`),
+      files: { "/p/m.ts": `export { c } from "foo";`, "/p/foo.ts": `${LD}export const c = init("k");` },
+    },
+    {
+      name: "a re-export from an absolute specifier",
+      importer: importer(`import { c } from "./m";`),
+      files: { "/p/m.ts": `export { c } from "/p/n";`, "/p/n.ts": `${LD}export const c = init("k");` },
+    },
+    {
+      name: "an export * from a package name that matches an adjacent file",
+      importer: importer(`import { c } from "./m";`),
+      files: { "/p/m.ts": `export * from "foo";`, "/p/foo.ts": `${LD}export const c = init("k");` },
+    },
     { name: "a module that does not resolve", importer: importer(`import { c } from "./missing";`), files: {} },
     { name: "a conflicting local binding", importer: importer(`import { c } from "./m";\nvar c;`), files: { "/p/m.ts": `${LD}export const c = init("k");` } },
     { name: "a local binding shadowing the import", importer: `import { c } from "./m";\n${OF}const of = OpenFeature.getClient();\nfunction f(c) { ${CALL("c")} }`, files: { "/p/m.ts": `${LD}export const c = init("k");` } },

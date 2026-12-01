@@ -2,7 +2,7 @@
 // Cross-file client proof (ADR 013): which exports of a module are LaunchDarkly
 // clients, proven with the same in-file proof the detector uses. Pure: all file
 // system access goes through a ModuleHost, and every failure means "not proven".
-import { type ClientImports, type ClientKind, type ModuleExports, moduleExports } from "./detect.js";
+import { type ClientImports, type ClientKind, isRelativeSpecifier, type ModuleExports, moduleExports } from "./detect.js";
 import { parseSource } from "./parse.js";
 import { isValidUtf8 } from "./utf8.js";
 
@@ -74,7 +74,8 @@ export function exportedClients(path: string, host: ModuleHost, cache: ModuleCac
     }
     const next = [...stack, file];
     const through = (specifier: string): Map<string, ClientKind> => {
-      const to = resolve(specifier, file);
+      // Only relative specifiers are followed (ADR 013); the host would read a package name as a path.
+      const to = isRelativeSpecifier(specifier) ? resolve(specifier, file) : undefined;
       return to === undefined ? new Map<string, ClientKind>() : visit(to, next);
     };
     for (const [name, kind] of ex.clients) out.set(name, kind);
