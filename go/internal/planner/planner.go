@@ -12,8 +12,10 @@
 package planner
 
 import (
+	"cmp"
 	"go/ast"
 	"go/token"
+	"math"
 	"slices"
 	"strings"
 
@@ -268,18 +270,29 @@ func PlanFile(fi FileInfo, sites []CallSite) []Result {
 }
 
 // markNested flags every rewrite whose call range contains another rewrite's.
+// It sorts the rewrites by start (longer first on a tie) and sweeps from the
+// back keeping the smallest end seen, so a call is nested when a later-starting
+// one ends no later than it does.
 func markNested(sites []CallSite, results []Result) {
+	var idx []int
 	for i := range sites {
-		if results[i].Kind != KindRewrite {
-			continue
+		if results[i].Kind == KindRewrite {
+			idx = append(idx, i)
 		}
-		for j := range sites {
-			if i != j && results[j].Kind == KindRewrite &&
-				sites[i].Call.Pos() <= sites[j].Call.Pos() && sites[j].Call.End() <= sites[i].Call.End() {
-				results[i].Nested = true
-				break
-			}
+	}
+	slices.SortFunc(idx, func(a, b int) int {
+		if c := cmp.Compare(sites[a].Call.Pos(), sites[b].Call.Pos()); c != 0 {
+			return c
 		}
+		return cmp.Compare(sites[b].Call.End(), sites[a].Call.End())
+	})
+	minEnd := token.Pos(math.MaxInt)
+	for k := len(idx) - 1; k >= 0; k-- {
+		i := idx[k]
+		if minEnd <= sites[i].Call.End() {
+			results[i].Nested = true
+		}
+		minEnd = min(minEnd, sites[i].Call.End())
 	}
 }
 
