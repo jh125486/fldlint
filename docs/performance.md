@@ -272,10 +272,12 @@ file for each call: calls times file size, so quadratic in a class of N calls.
 It is about 0.8 ms per call for the 172 KB class of 1000 calls and about a
 tenth of that at 100, which together with a roughly constant 0.5 ms for the rest
 of `apply` and about 40 ms of fixed start-up reproduces the measured 91 ms and
-1.35 s. The candidates named in the issue are not the cause: `hasUnhomedComment`
-and `SourcePositions.of` belong to `FindLaunchDarklyUsage`, which the harness
-does not run, and the call detector and proof together are under 1% of the
-recipe.
+1.35 s. The candidates named in the issue are not the cause. `hasUnhomedComment`
+runs in this benchmark (the recipe reaches it through `LaunchDarklyCall.detect`)
+and it appeared in 1 of the 1,051 recipe samples, under 0.1%; `LaunchDarklyCall.detect`
+as a whole was 4 samples and the binding proof 3. Only `SourcePositions.of` and
+the occurrence counting belong to `FindLaunchDarklyUsage`, which the harness does
+not run, so they are not measured here.
 
 No fix is made: the scan is inside OpenRewrite's `JavaTemplate` (8.90.4) and its
 cost is set by the file the cursor sits in, so avoiding it from here means not
