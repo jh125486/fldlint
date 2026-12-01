@@ -75,27 +75,141 @@ test("verify Taskfile defines exactly the two tasks and reads nothing else", () 
   assert.deepEqual(names, ["verify-commits", "verify-pins"]);
 });
 
+// Minimal reader for the job's steps: no YAML parser is available to the
+// workflows:test node tests without installing JS dependencies, and the
+// workflow only uses scalar keys, one level of `with:`/`env:` maps and `|`
+// blocks. Whole-line comments are skipped and trailing ` # ...` comments are
+// split off into `comments[key]`, so a comment can never satisfy an assertion.
+// Each step is {keys, with, env, comments}; `with` and `env` are null when absent.
+function readSteps(text) {
+  const steps = [];
+  let cur = null;
+  let block = null; // {target, key, indent}
+  let map = null; // "with" or "env"
+  const setScalar = (target, key, value) => {
+    const m = /^(.*?)(?:\s+#\s*(.*))?$/.exec(value);
+    target[key] = m[1];
+    if (m[2] !== undefined) cur.comments[key] = m[2];
+  };
+  const entry = (indent, key, value, target) => {
+    if (value === "|") {
+      target[key] = "";
+      block = { target, key, indent };
+    } else setScalar(target, key, value);
+  };
+  for (const raw of text.split("\n")) {
+    const dash = /^ {6}- (\w[\w-]*):(?: (.*))?$/.exec(raw);
+    if (dash) {
+      cur = { keys: {}, with: null, env: null, comments: {} };
+      steps.push(cur);
+      block = map = null;
+      entry(8, dash[1], dash[2] ?? "", cur.keys);
+      continue;
+    }
+    if (!cur) continue;
+    if (block && (raw.trim() === "" || raw.search(/\S/) > block.indent)) {
+      if (raw.trim() !== "") block.target[block.key] += `${raw.trim()}\n`;
+      continue;
+    }
+    block = null;
+    if (/^\s*#/.test(raw) || raw.trim() === "") continue;
+    if (/^ {0,5}\S/.test(raw)) { cur = null; continue; } // next job or top-level key
+    const key = /^ {8}(\w[\w-]*):(?: (.*))?$/.exec(raw);
+    if (key) {
+      map = null;
+      if ((key[1] === "with" || key[1] === "env") && !key[2]) { map = key[1]; cur[map] = {}; }
+      else entry(8, key[1], key[2] ?? "", cur.keys);
+      continue;
+    }
+    const nested = /^ {10}([\w-]+):(?: (.*))?$/.exec(raw);
+    if (nested && map) entry(10, nested[1], nested[2] ?? "", cur[map]);
+  }
+  return steps;
+}
+
+const stepNamed = (steps, name) => {
+  const found = steps.filter((s) => s.keys.name === name);
+  assert.equal(found.length, 1, `exactly one step named ${name}`);
+  return found[0];
+};
+const nameIndex = (steps, name) => steps.findIndex((s) => s.keys.name === name);
+
+const ELIGIBLE = "steps.gate.outputs.eligible == 'true'";
+const BASE_REF = "${{ github.event.pull_request.base.sha }}";
+
+test("readSteps sees a block scalar, nested maps and trailing comments", () => {
+  const steps = readSteps(
+    ["jobs:", "  j:", "    steps:", "      - name: a", "        if: x # note", "        with:", "          ref: r", "        run: |", "          echo hi", "          echo there", "      # comment", "      - name: b", "        uses: o/r@" + A + " # v1.2.3"].join("\n"),
+  );
+  assert.equal(steps.length, 2);
+  assert.equal(steps[0].keys.if, "x");
+  assert.deepEqual(steps[0].with, { ref: "r" });
+  assert.equal(steps[0].keys.run, "echo hi\necho there\n");
+  assert.equal(steps[1].keys.uses, "o/r@" + A);
+  assert.equal(steps[1].comments.uses, "v1.2.3");
+  assert.equal(steps[0].comments.if, "note");
+});
+
 test("dependabot-auto-merge.yml runs only the base-commit verify tasks", () => {
   const workflow = read(WORKFLOW);
   assert.doesNotMatch(workflow, /node \.github\//);
   assert.doesNotMatch(workflow, /\.github\/scripts\/verify-/);
-  assert.match(workflow, /task -t \.github\/Taskfile\.verify\.yml verify-commits/);
-  assert.match(workflow, /task -t \.github\/Taskfile\.verify\.yml verify-pins/);
-  assert.match(workflow, /ref: \$\{\{ github\.event\.pull_request\.base\.sha \}\}/);
-  assert.match(workflow, /sparse-checkout: \|\n\s+\/\.github\/Taskfile\.verify\.yml\n\s+\/\.github\/scripts\/\n\s+sparse-checkout-cone-mode: false\n\s+persist-credentials: false/);
-  // The verifications must run before auto-merge is requested.
-  const at = (s) => workflow.indexOf(s);
-  assert.ok(at("yml verify-commits") < at("yml verify-pins") && at("yml verify-pins") < at("run: gh pr merge --auto"));
-  assert.ok(at("name: Install Task") > at("Check out verification scripts") && at("name: Install Task") < at("yml verify-commits"));
+  const job = workflow.slice(workflow.indexOf("  auto-merge:"), workflow.indexOf("\n  disarm:"));
+  const steps = readSteps(job);
+
+  const checkout = stepNamed(steps, "Check out verification scripts");
+  assert.equal(checkout.keys.if, ELIGIBLE);
+  assert.match(checkout.keys.uses, /^actions\/checkout@[0-9a-f]{40}$/);
+  assert.deepEqual(checkout.with, {
+    ref: BASE_REF,
+    "sparse-checkout": "/.github/Taskfile.verify.yml\n/.github/scripts/\n",
+    "sparse-checkout-cone-mode": "false",
+    "persist-credentials": "false",
+  });
+
+  const verify = [
+    ["Verify every commit is a verified Dependabot commit", ELIGIBLE, "verify-commits", "gh api \"repos/${REPO}/pulls/${PR_NUMBER}/commits\" --paginate --slurp \\\n| task -t .github/Taskfile.verify.yml verify-commits\n"],
+    ["Verify action pins match upstream tags", `${ELIGIBLE} && steps.gate.outputs.pins == 'true'`, "verify-pins", "gh pr diff \"$PR_URL\" | task -t .github/Taskfile.verify.yml verify-pins\n"],
+  ];
+  for (const [name, cond, , tail] of verify) {
+    const s = stepNamed(steps, name);
+    assert.equal(s.keys.if, cond);
+    assert.equal(s.keys["continue-on-error"], undefined);
+    assert.equal(s.keys.shell, undefined);
+    assert.equal(s.keys.run, `set -euo pipefail\n${tail}`);
+    assert.doesNotMatch(s.keys.run, /\|\||;|&&/);
+  }
+
+  const order = [
+    "Check out verification scripts",
+    "Install Task",
+    "Verify the Task binary",
+    "Verify every commit is a verified Dependabot commit",
+    "Verify action pins match upstream tags",
+    "Enable squash auto-merge",
+  ].map((n) => nameIndex(steps, n));
+  assert.ok(order.every((i, k) => i >= 0 && (k === 0 || i > order[k - 1])), `step order ${order}`);
+  assert.equal(stepNamed(steps, "Enable squash auto-merge").keys["continue-on-error"], undefined);
 });
 
-test("setup-task is pinned by the same SHA and version as ci.yml, without a token", () => {
+test("setup-task is pinned like ci.yml, has no env or token, and its binary hash is checked", () => {
   const pin = /uses: (arduino\/setup-task@[0-9a-f]{40} # v[\d.]+)/;
   const ci = read(".github/workflows/ci.yml").match(pin)?.[1];
-  const dependabot = read(WORKFLOW).match(pin)?.[1];
-  assert.ok(ci && dependabot);
-  assert.equal(dependabot, ci);
-  const step = read(WORKFLOW).match(/name: Install Task[\s\S]*?(?=\n\n|\n      - name:)/)?.[0] ?? "";
-  assert.match(step, /version: \d+\.\d+\.\d+/);
-  assert.doesNotMatch(step, /repo-token|secrets\./);
+  const workflow = read(WORKFLOW);
+  const steps = readSteps(workflow.slice(workflow.indexOf("  auto-merge:"), workflow.indexOf("\n  disarm:")));
+  const install = stepNamed(steps, "Install Task");
+  assert.equal(`${install.keys.uses} # ${install.comments.uses}`, ci);
+  assert.equal(install.keys.if, ELIGIBLE);
+  assert.equal(install.env, null);
+  assert.equal(install.keys["continue-on-error"], undefined);
+  assert.deepEqual(Object.keys(install.with), ["version"]);
+  assert.match(install.with.version, /^\d+\.\d+\.\d+$/);
+
+  const check = stepNamed(steps, "Verify the Task binary");
+  assert.equal(check.keys.if, ELIGIBLE);
+  assert.equal(check.keys["continue-on-error"], undefined);
+  assert.equal(check.env, null);
+  const m = /^set -euo pipefail\n# Task (\d+\.\d+\.\d+) linux_amd64 binary \(task_linux_amd64\.tar\.gz\)\necho "([0-9a-f]{64})  \$\(command -v task\)" \| sha256sum -c -\n$/.exec(check.keys.run);
+  assert.ok(m, `hash step shape: ${check.keys.run}`);
+  assert.equal(m[1], install.with.version, "the hash comment names the installed Task version");
 });

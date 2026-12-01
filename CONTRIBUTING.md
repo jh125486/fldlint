@@ -102,7 +102,14 @@ by Dependabot and has a verified signature (`task verify-commits` from `.github/
 bumps it also checks (`task verify-pins`) that each changed
 `uses: owner/repo@<sha> # vX.Y.Z` line pins the full commit SHA that the
 upstream tag points at. If a later run finds the PR ineligible or a check fails,
-the workflow disables auto-merge again. The privileged job runs both checks with `task -t .github/Taskfile.verify.yml`, a Taskfile holding only those two tasks, and checks out only that file and `.github/scripts` from the PR's base commit (never the PR head), with `arduino/setup-task` pinned as in `ci.yml` and no token passed to it. `task workflows:test` runs both tasks against stdin fixtures and guards that structure. Any event on a Dependabot PR sent by
+the workflow disables auto-merge again. The privileged job runs both checks
+with `task -t .github/Taskfile.verify.yml verify-commits` and `... verify-pins`
+(inline `-t`, since that Taskfile holds only those two tasks), and checks out
+only that file and `.github/scripts` from the PR's base commit, never the PR
+head. Task comes from `arduino/setup-task`, pinned as in `ci.yml` and given no
+token, and the installed binary is checked against a recorded sha256 before any
+step that uses the token. `task workflows:test` runs both tasks against stdin
+fixtures and guards that structure. Any event on a Dependabot PR sent by
 someone other than Dependabot (a person or agent pushing a commit, or editing
 the PR) disarms auto-merge through a second job, so a human edit to a Dependabot
 branch needs a normal manual merge.
@@ -121,6 +128,23 @@ on the first auto-merged bump. That is acceptable for three reasons: the ruleset
 requires the branch to be up to date, so the merged tree is the tree the PR
 checks tested; CodeQL also runs on a weekly schedule; and the next push to
 `main` runs everything.
+
+Accepted risk: `pull_request` runs the workflow from the PR's merge commit, so a
+Dependabot PR that bumps a `uses:` line inside `dependabot-auto-merge.yml` runs
+the bumped action in the privileged job before `verify-pins` checks it. What
+protects against that: the job runs only for Dependabot as event sender
+(matched by numeric id), `verify-commits` requires every commit to be a
+verified Dependabot commit, and the ruleset gates the merge. `arduino/setup-task`
+is now a third action Dependabot can bump inside that job (with
+`actions/checkout` and `dependabot/fetch-metadata`).
+
+Bumping Task in `dependabot-auto-merge.yml`: change `version:` of the setup-task
+step and the sha256 in the "Verify the Task binary" step together. Download
+`task_linux_amd64.tar.gz` and `task_checksums.txt` from the release, check the
+tarball's sha256 against `task_checksums.txt`, extract it, and put the sha256 of
+the extracted `task` binary (`sha256sum task`) in the step, with the version in
+the comment beside it. The other workflows install Task for jobs without write
+permissions and do not need the check.
 
 ## Dependencies
 

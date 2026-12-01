@@ -99,6 +99,17 @@ jobs:
         with:
           version: 3.54.0
 
+      # setup-task downloads the binary at run time and the release is mutable,
+      # so check it against a recorded hash before any step that uses the
+      # token; a mismatch fails the job closed. Update the hash together with
+      # the version above (see CONTRIBUTING.md, "Dependabot auto-merge").
+      - name: Verify the Task binary
+        if: steps.gate.outputs.eligible == 'true'
+        run: |
+          set -euo pipefail
+          # Task 3.54.0 linux_amd64 binary (task_linux_amd64.tar.gz)
+          echo "f00f13e91018d0aa8d4b5dc59ec5b523d0f8941760e33276ea31af7eb86fd61f  $(command -v task)" | sha256sum -c -
+
       - name: Verify every commit is a verified Dependabot commit
         if: steps.gate.outputs.eligible == 'true'
         env:
