@@ -47,10 +47,12 @@ Locally, `task check` runs `check:shared`, `check:go`, `check:js`, `java:lint` a
 | `task e2e:go` | Go end-to-end scenarios (`e2e/go`, offline); also run by `task go:test`, so `task check` covers them |
 | `task e2e:js`, `task e2e:java`, `task e2e` | JS and Java end-to-end scenarios (network; Java needs JDK 21), run by the `e2e` CI job; see [docs/e2e.md](docs/e2e.md) |
 | `task e2e:update` | Rewrites the expected files under `e2e/` from the observed tool output; review the diff |
+| `task corpus`, `task corpus:ci` | Real-repo corpus against `spec/corpus-snapshot.json` (network, JDK 21); `corpus:ci` mirrors the weekly workflow (run, summary, compare); also `corpus:run`, `corpus:summary`, `corpus:compare`, `corpus:test`, `corpus:selftest`. Not part of `task check`; see [scripts/corpus/README.md](scripts/corpus/README.md) |
 | `task bench` | Benchmarks for all three languages and one JSON report in `tmp/bench/report.json`; also `bench:go`, `bench:js`, `bench:java`, `bench:compare`. Not part of `task check` and never a PR gate; see [docs/performance.md](docs/performance.md) |
 | `task conformance:matrix` | Runs the JS, Go and Java fixture harnesses in report mode and writes `tmp/conformance/conformance.json` and `summary.md`; `task conformance:gate` (with `FLDLINT_ENGINES=js,go,java`) fails on pending or failing cases. Also `conformance:js`, `:go`, `:java`; expectations come from `spec/generated/spec.json` (needs `jq`); the task fails if a harness exits non-zero or reports nothing. Not part of `task check` |
 | `task ci:classify -- origin/main` | Prints the CI scope flags for committed changes between `origin/main` and `HEAD`; substitute the base ref as needed |
 | `task ci:classify:test` | Runs the CI change classifier's table tests (also run by `task workflows:test`) |
+| `task release:prepare` | Materializes the Release Please candidate locally for a signed commit (needs `FLDLINT_RELEASE_METADATA`); see [docs/releasing.md](docs/releasing.md). Its guard tests run in `task workflows:test` |
 | `task workflows:lint` | actionlint v1.7.12 (`go run`) and zizmor 1.33.1 (`uvx`, needs [uv](https://docs.astral.sh/uv/)) on `.github/workflows`; run by the `workflows` CI job, not part of `task check` |
 | `task lint` | `js:lint`, `go:lint` and `java:lint` |
 | `task test` | `js:test`, `go:test` and `java:test` |

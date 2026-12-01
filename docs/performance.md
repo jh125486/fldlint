@@ -155,12 +155,29 @@ noisy run each on a busy laptop (read ratios, not absolute times):
 
 Guard factors (per call at 1000 over 100 calls, limit 3), before then after:
 one function 3.94 then 1.54, function per call 7.97 then 2.17. Both guards
-pass. What remains: with one function per call the factor is still above 2.
-The likely cause, not profiled further here, is the `types.Scope.Innermost`
-lookup each call still makes, which scans the children of the file scope (one
-per function); it is the next thing to look at if that layout matters. Real
-code with a few calls per function was never affected much. The guards never
-gate a pull request.
+pass. The remaining growth with one function per call was profiled afterwards
+(pprof on the 1000-call, one-function-per-call benchmark). `types.Scope.Innermost`
+was not the cause (about 2% of the samples). Two other costs were:
+
+- `planner.markNested` compared every rewrite with every other one in the file
+  (about 6% of the time at 1000 calls, quadratic, and visible in both layouts).
+  It now sorts the rewrites by start position and sweeps once.
+- `detect.(*Env).initCycle` scanned every top-level declaration of the file for
+  each call to find the one holding it (about 8%, which is what grew with the
+  number of functions). It now finds the declaration by binary search.
+
+Before and after of that follow-up, same machine, one noisy run each on a busy
+laptop (`BENCHTIME=100x task bench:go`; read ratios, not absolute times):
+
+| Layout | ns/call at 100 | ns/call at 1000 | guard factor |
+|--------|---------------:|----------------:|-------------:|
+| One function, before | 2,962 | 5,385 | 1.82 |
+| One function, after | 2,720 | 3,004 | 1.10 |
+| One function per call, before | 5,510 | 13,079 | 2.37 |
+| One function per call, after | 4,575 | 5,986 | 1.31 |
+
+Both layouts are now close to flat. Real code with a few calls per function was
+never affected much. The guards never gate a pull request.
 
 `sarif.Convert` (diagnostics read from memory, one source file per 100 diagnostics
 or all in one file):
@@ -246,9 +263,50 @@ by other work, so one noisy run, not a statistic:
 | whole `BoolVariationToOpenFeature` run | 1 / 10 / 100 / 1000 | 46 / 84 / 131 / 4,247 ms | 58 / 89 / 106 / 1,402 ms |
 
 The proof, including the traversal that finds the calls, now grows about 9
-times for 10 times the calls from 100 to 1000. The whole run still grows about
-13 times from 100 to 1000 calls, so something outside the proof is still
-superlinear; it is not investigated here.
+times for 10 times the calls from 100 to 1000. The whole run still grew about
+13 times from 100 to 1000 calls. Issue 118 profiled that remainder.
+
+Profile of the whole run at 1000 calls (issue 118). Method: the same harness
+(`FldlintBench`, `-Dtest=FldlintBench`) under Java Flight Recorder with the
+`profile` settings and a stack depth of 2048 (the default of 64 cuts the
+recipe frames off), run through a private copy of the Maven repository. Same
+machine as above, one noisy run on a laptop. Of 1,051 execution samples taken
+inside `Recipe.run` (all sizes together, dominated by the 1000-call runs):
+
+| Where the samples are | share |
+|-----------------------|------:|
+| under `JavaTemplate.apply` (called from `VariationToOpenFeature`) | 98% |
+| of that, `AutodetectGeneralFormatStyle.autodetectGeneralFormatStyle` | 61% |
+| of that, the rest of `apply` (substitution, javac symbol loading for the stub parser, type mapping) | 37% |
+| `ClientBindingProof`, `LaunchDarklyCall.detect`, `InvalidUtf8`, import queuing | under 1% each |
+
+`JavaTemplate.apply` runs `autoFormat` on every replaced call. `autoFormat`
+builds a `NormalizeLineBreaksVisitor`, whose constructor always runs
+`AutodetectGeneralFormatStyle` over the whole compilation unit that encloses the
+cursor (`NormalizeLineBreaksVisitor.getStyle` calls its supplier even when the
+file already carries a `GeneralFormatStyle` marker). That is a scan of the whole
+file for each call: calls times file size, so quadratic in a class of N calls.
+It is about 0.8 ms per call for the 172 KB class of 1000 calls and about a
+tenth of that at 100, which together with a roughly constant 0.5 ms for the rest
+of `apply` and about 40 ms of fixed start-up reproduces the measured 91 ms and
+1.35 s. The candidates named in the issue are not the cause. `hasUnhomedComment`
+runs in this benchmark (the recipe reaches it through `LaunchDarklyCall.detect`)
+and it appeared in 1 of the 1,051 recipe samples, under 0.1%; `LaunchDarklyCall.detect`
+as a whole was 4 samples and the binding proof 3. Only `SourcePositions.of` and
+the occurrence counting belong to `FindLaunchDarklyUsage`, which the harness does
+not run, so they are not measured here.
+
+No fix is made: the scan is inside OpenRewrite's `JavaTemplate` (8.90.4) and its
+cost is set by the file the cursor sits in, so avoiding it from here means not
+using `JavaTemplate` (building the replacement tree by hand, which risks the
+output the conformance fixtures pin) or a different OpenRewrite version, not a
+small change. A real class with 1000 calls in one file is also far outside
+typical code; at 100 calls the whole run is about 90 ms. Nothing changed in the
+code, so there is no before and after; one run of the harness at this commit
+gave a whole run of 40 / 76 / 91 / 1,353 ms for 1 / 10 / 100 / 1000 calls (a
+factor of 14.9 from 100 to 1000), and two more runs (one of them under JFR) gave
+1,411 and 1,334 ms at 1000 calls. The remaining growth is the per-file scan
+times the number of rewritten calls.
 
 The `rewrite:dryRun` figure includes starting Maven, loading the rewrite plugin and
 parsing one tiny project, so it measures start-up, not per-file cost. A
