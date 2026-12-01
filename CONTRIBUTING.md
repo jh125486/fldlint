@@ -51,6 +51,7 @@ Locally, `task check` runs `check:shared`, `check:go`, `check:js`, `java:lint` a
 | `task bench` | Benchmarks for all three languages and one JSON report in `tmp/bench/report.json`; also `bench:go`, `bench:js`, `bench:java`, `bench:compare`. Not part of `task check` and never a PR gate; see [docs/performance.md](docs/performance.md) |
 | `task ci:classify -- origin/main` | Prints the CI scope flags for committed changes between `origin/main` and `HEAD`; substitute the base ref as needed |
 | `task ci:classify:test` | Runs the CI change classifier's table tests (also run by `task workflows:test`) |
+| `task release:prepare` | Materializes the Release Please candidate locally for a signed commit (needs `FLDLINT_RELEASE_METADATA`); see [docs/releasing.md](docs/releasing.md). Its guard tests run in `task workflows:test` |
 | `task workflows:lint` | actionlint v1.7.12 (`go run`) and zizmor 1.33.1 (`uvx`, needs [uv](https://docs.astral.sh/uv/)) on `.github/workflows`; run by the `workflows` CI job, not part of `task check` |
 | `task lint` | `js:lint`, `go:lint` and `java:lint` |
 | `task test` | `js:test`, `go:test` and `java:test` |
