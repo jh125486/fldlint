@@ -48,13 +48,15 @@ Locally, `task check` runs `check:shared`, `check:go`, `check:js`, `java:lint` a
 | `task e2e:js`, `task e2e:java`, `task e2e` | JS and Java end-to-end scenarios (network; Java needs JDK 21), run by the `e2e` CI job; see [docs/e2e.md](docs/e2e.md) |
 | `task e2e:update` | Rewrites the expected files under `e2e/` from the observed tool output; review the diff |
 | `task bench` | Benchmarks for all three languages and one JSON report in `tmp/bench/report.json`; also `bench:go`, `bench:js`, `bench:java`, `bench:compare`. Not part of `task check` and never a PR gate; see [docs/performance.md](docs/performance.md) |
+| `task ci:classify -- origin/main` | Prints the CI scope flags for committed changes between `origin/main` and `HEAD`; substitute the base ref as needed |
+| `task ci:classify:test` | Runs the CI change classifier's table tests (also run by `task workflows:test`) |
 | `task workflows:lint` | actionlint v1.7.12 (`go run`) and zizmor 1.33.1 (`uvx`, needs [uv](https://docs.astral.sh/uv/)) on `.github/workflows`; run by the `workflows` CI job, not part of `task check` |
 | `task lint` | `js:lint`, `go:lint` and `java:lint` |
 | `task test` | `js:test`, `go:test` and `java:test` |
 
 ### CI
 
-CI (`.github/workflows/ci.yml`) classifies the changed paths (`.github/scripts/classify-changes.sh`) into go, js, java, shared and workflows flags and runs work per area; a docs-only change skips most of it, and pushes to `main` run everything. The jobs:
+CI (`.github/workflows/ci.yml`) uses `task ci:classify` to classify the changed paths into go, js, java, shared and workflows flags and runs work per area; a docs-only change skips most of it, and pushes to `main` run everything. The jobs:
 
 - `check` (matrix of Node 22, 24 and 26; which checks are required is set by the repository ruleset, not by this file). The Node 22 leg (the 22.13.0 engines floor) runs `task check:shared` when `shared` is set, `task check:go` when `go` is set and `task check:js` when `js` is set. The Node 24 and 26 legs run `task check:node` when `js` is set. The job sets `FLDLINT_SKIP_JAVA=1` and has no JDK.
 - `java` (not required): `task java:lint java:test java:smoke`, gated by the `java` flag.
