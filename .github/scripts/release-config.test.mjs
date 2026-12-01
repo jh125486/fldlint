@@ -132,6 +132,7 @@ test("Release Please versions agree across the action, config and docs", () => {
   assert.match(workflow, new RegExp(`googleapis/release-please-action@[0-9a-f]{40} # ${ACTION_VERSION.replaceAll(".", "\\.")}\\b`));
   assert.ok(read("release-please-config.json").includes(`/release-please/v${RELEASE_PLEASE_VERSION}/schemas/config.json`));
   const pins = [...read("docs/releasing.md").matchAll(/release-please@([0-9.]+)/g)].map((match) => match[1]);
-  assert.ok(pins.length >= 2, "docs/releasing.md should pin release-please");
+  assert.ok(pins.length >= 1, "docs/releasing.md should pin release-please");
   for (const pin of pins) assert.equal(pin, RELEASE_PLEASE_VERSION);
+  assert.match(read("Taskfile.yml"), new RegExp(`RELEASE_PLEASE: release-please@${RELEASE_PLEASE_VERSION.replaceAll(".", "\\.")}\\s`));
 });
