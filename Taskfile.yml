@@ -538,7 +538,8 @@ tasks:
         diff -u "$work/expected" "$work/actual"
         echo "ok   Git base ref counts both paths of a rename"
 
-        if task --dir "$work" ci:classify -- missing-base > "$work/actual" 2>/dev/null; then
+        # Task writes GitHub Actions error annotations to stdout on failure.
+        if GITHUB_ACTIONS=false task --dir "$work" ci:classify -- missing-base > "$work/actual" 2>/dev/null; then
           echo "FAIL invalid base ref succeeded" >&2
           exit 1
         fi
