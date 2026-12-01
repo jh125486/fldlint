@@ -97,12 +97,12 @@ nothing for major bumps, for updates whose type cannot be determined, or for any
 non-Dependabot PR; those go to the owner.
 
 Before requesting auto-merge it checks that every commit on the PR is authored
-by Dependabot and has a verified signature (`.github/scripts/verify-pr-commits.mjs`;
+by Dependabot and has a verified signature (`task verify-commits` from `.github/Taskfile.verify.yml`;
 `dependabot/fetch-metadata` only looks at the first commit). For GitHub Actions
-bumps it also checks (`.github/scripts/verify-action-pins.mjs`) that each changed
+bumps it also checks (`task verify-pins`) that each changed
 `uses: owner/repo@<sha> # vX.Y.Z` line pins the full commit SHA that the
 upstream tag points at. If a later run finds the PR ineligible or a check fails,
-the workflow disables auto-merge again. Any event on a Dependabot PR sent by
+the workflow disables auto-merge again. The privileged job runs both checks with `task -t .github/Taskfile.verify.yml`, a Taskfile holding only those two tasks, and checks out only that file and `.github/scripts` from the PR's base commit (never the PR head), with `arduino/setup-task` pinned as in `ci.yml` and no token passed to it. `task workflows:test` runs both tasks against stdin fixtures and guards that structure. Any event on a Dependabot PR sent by
 someone other than Dependabot (a person or agent pushing a commit, or editing
 the PR) disarms auto-merge through a second job, so a human edit to a Dependabot
 branch needs a normal manual merge.

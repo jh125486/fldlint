@@ -795,11 +795,11 @@ tasks:
         echo "ok   invalid base ref fails without output"
 
   workflows:test:
-    desc: CI change classifier tests, release-pipeline guards (heredoc syntax, config shape, prepare script, Release Please versions) and the Dependabot verifiers
+    desc: CI change classifier tests, release-pipeline guards (heredoc syntax, config shape, prepare script, Release Please versions) and the Dependabot verifiers (programs, the verify Taskfile and the workflow's privileged job structure)
     cmds:
       - task: ci:classify:test
       - node --test .github/scripts/release-config.test.mjs
-      - node --test .github/scripts/verify-action-pins.test.mjs .github/scripts/verify-pr-commits.test.mjs
+      - node --test .github/scripts/verify-action-pins.test.mjs .github/scripts/verify-pr-commits.test.mjs .github/scripts/verify-tasks.test.mjs
 
   release:prepare:
     desc: Materialize the Release Please candidate for the current branch into the clean release worktree (reads GitHub, writes local files only; never releases). Needs FLDLINT_RELEASE_METADATA, a directory outside the worktree; see docs/releasing.md

@@ -77,14 +77,27 @@ jobs:
           echo "eligible=$eligible" >> "$GITHUB_OUTPUT"
           echo "pins=$([ "$ECOSYSTEM" = github_actions ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
-      # Trusted scripts from the base commit, never from the PR head.
+      # Trusted verification code and tasks from the base commit, never from the
+      # PR head: only the verify Taskfile and the scripts it runs are checked
+      # out (non-cone mode, so no root Taskfile or other file comes along).
       - name: Check out verification scripts
         if: steps.gate.outputs.eligible == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.base.sha }}
-          sparse-checkout: .github/scripts
+          sparse-checkout: |
+            /.github/Taskfile.verify.yml
+            /.github/scripts/
+          sparse-checkout-cone-mode: false
           persist-credentials: false
+
+      # Same pin as ci.yml. An exact version needs no GitHub API call, so no
+      # token is passed (repo-token only resolves partial versions like 3.x).
+      - name: Install Task
+        if: steps.gate.outputs.eligible == 'true'
+        uses: arduino/setup-task@c0bc642852239c2689f73f4ea6459c29405f3c52 # v3.0.0
+        with:
+          version: 3.54.0
 
       - name: Verify every commit is a verified Dependabot commit
         if: steps.gate.outputs.eligible == 'true'
@@ -95,7 +108,7 @@ jobs:
         run: |
           set -euo pipefail
           gh api "repos/${REPO}/pulls/${PR_NUMBER}/commits" --paginate --slurp \
-            | node .github/scripts/verify-pr-commits.mjs
+            | task -t .github/Taskfile.verify.yml verify-commits
 
       - name: Verify action pins match upstream tags
         if: steps.gate.outputs.eligible == 'true' && steps.gate.outputs.pins == 'true'
@@ -104,7 +117,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          gh pr diff "$PR_URL" | node .github/scripts/verify-action-pins.mjs
+          gh pr diff "$PR_URL" | task -t .github/Taskfile.verify.yml verify-pins
 
       - name: Enable squash auto-merge
         if: steps.gate.outputs.eligible == 'true'
