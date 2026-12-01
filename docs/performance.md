@@ -1,9 +1,10 @@
 # Performance
 
 Repeatable benchmarks for the detection, planning and rewrite paths of the three
-engines, so a regression is visible. They measure; they set no budget and gate
-nothing. They are not part of `task check` and never run as a pull request
-check: shared CI runners are too noisy for a pass/fail on wall time.
+engines, so a regression is visible. They measure and gate nothing; the budgets below
+are compared on a schedule, informationally. They are not part of `task check`
+and never run as a pull request check: shared CI runners are too noisy for a
+pass/fail on wall time.
 
 ## Run them
 
@@ -314,9 +315,78 @@ corpus-repository `dryRun` is not measured here: it needs a network clone;
 `task corpus` already records a per-repository wall time in
 `tmp/corpus/result.json` (clone, dependencies and builds included).
 
+## Budgets
+
+Budgets are about 2x the recorded p50 (Go rows are means, JS and Java rows
+medians, as noted above), taken as the typical of the first baseline above and a second `task bench` run on the same machine (Apple
+M5 Pro, Darwin 27.2.0 arm64, Go 1.27.4, Node v26.13.1, OpenJDK 21). Both were
+single noisy runs on a laptop that was doing other work, so a budget is an
+order-of-magnitude tripwire, not a measurement. Only benchmarks that are not
+sub-microsecond noise are budgeted (the dynamic-key and method-expression
+planner paths at about 25 ns, and the Java planner at 5 ns, are not).
+
+The machine-readable copy is `scripts/bench/budgets.json`; this table must match
+it (change both together, and re-measure on a quiet machine first). The names are
+the `name` values of `tmp/bench/report.json`; every budget is ns per operation of
+the whole benchmark, not per call.
+
+| Benchmark | Budget |
+|-----------|-------:|
+| `conformance/DetectSite/static-key` | 11 us |
+| `conformance/Plan/static-key` | 1.2 us |
+| `conformance/AnalyzerPackage/calls=1` | 74 us |
+| `conformance/AnalyzerPackage/calls=100` | 690 us |
+| `conformance/AnalyzerPackage/calls=1000` | 11 ms |
+| `conformance/AnalyzerPackage/funcs=1000` | 28 ms |
+| `internal/sarif/Convert/files=1000` | 43 ms |
+| `internal/sarif/Convert/onefile=10000` | 430 ms |
+| `core/analyze/calls=100` | 29 ms |
+| `core/analyze/calls=1000` | 350 ms |
+| `core/analyze/large-file` | 380 ms |
+| `core/rewrite/calls=1000` | 370 ms |
+| `eslint/no-rules` | 510 ms |
+| `eslint/all-rules(12)` | 540 ms |
+| `codemod/tree` | 390 ms |
+| `binding-proof/prove/calls=1000` | 8 ms |
+| `recipe/migrate/calls=1` | 100 ms |
+| `recipe/migrate/calls=100` | 200 ms |
+| `recipe/migrate/calls=1000` | 2.7 s |
+| `rewrite-dryrun/smoke` | 11 s |
+
+`task bench:budget` compares `tmp/bench/report.json` (or `REPORT=<file>`) with
+`scripts/bench/budgets.json` and prints a Markdown table (also appended to
+`$GITHUB_STEP_SUMMARY`). A result is `ok` up to its budget, `above budget, within
+tolerance` up to budget x tolerance (1.5 in the file, `BENCH_TOLERANCE=<n>`
+overrides it) and `OVER` beyond that; a budget with no measurement (for example
+Java skipped) is `not measured`. It exits non-zero only when the report is
+missing, never for a slow result, and no pull request runs it.
+
+`.github/workflows/bench.yml` runs `task bench` and `task bench:budget` weekly
+and on `workflow_dispatch`, and uploads `tmp/bench` as the `bench-report`
+artifact. The budgets come from a laptop and a hosted runner has a slower, shared
+CPU, so expect `OVER` rows there until the budgets are re-based on a few runner
+reports: take the p50 of several `bench-report` artifacts and update the file and
+this table. Compare a runner report with an earlier one using `task bench:compare`,
+not with the laptop numbers.
+
+## Fuzzing
+
+`task go:fuzz` runs every Go fuzz target for `FUZZTIME` (default 60s), one
+`go test -fuzz` invocation per target per package because Go accepts only one
+`-fuzz` target at a time. The targets are found by grepping `*_test.go` for
+`func Fuzz...(`, so a new target is picked up without editing the task
+(`FuzzUTF16Col`, `FuzzNormalizePath` and `FuzzPlanner` today; `FUZZ_ONLY=<Target>`
+runs one). The committed corpora stay under each package's `testdata/fuzz`.
+`.github/workflows/fuzz.yml` runs it weekly and on `workflow_dispatch`, never on
+a pull request. A failing input is minimised by Go into `testdata/fuzz/<Target>/`;
+the task copies such new files to `tmp/fuzz/failing`, lists them in the job
+summary, and the workflow uploads `tmp/fuzz` as the `fuzz-result` artifact. Add
+the file to the repository with the fix. Newly found interesting inputs that do
+not fail stay in the Go build cache and are not kept.
+
 ## What this does not do
 
-- No budgets and no scheduled comparison job: those, and what counts as a
-  regression, are a separate decision.
+- Budgets are not re-based on CI runner numbers yet, and nothing fails on a
+  regression: the scheduled comparison is for a human to read.
 - No profile or flame graph output; use `go test -cpuprofile`, `node --cpu-prof`
   or a Java profiler on the same generators when a number moves.
