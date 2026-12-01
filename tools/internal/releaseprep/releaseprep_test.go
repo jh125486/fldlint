@@ -36,7 +36,6 @@ func TestRun(t *testing.T) {
 		node      string
 		nodeErr   error
 		dirOffset string // run from a subdirectory of the worktree
-		viaLink   bool   // run from a symlink to the worktree root
 		relMeta   bool   // pass the metadata directory as a path relative to the test's cwd
 		wantErr   string
 		want      map[string]string // path (relative to the worktree) -> content
@@ -51,14 +50,6 @@ func TestRun(t *testing.T) {
 			name:    "empty metadata argument",
 			args:    func(_, _ string) []string { return []string{"rp", ""} },
 			wantErr: "Expected the release-please executable and a metadata directory",
-		},
-		{
-			name:     "worktree root reached through a symlink",
-			viaLink:  true,
-			mains:    []string{"abc", "abc"},
-			node:     candidateJSON(true, files{{"a.txt", "1"}}),
-			want:     map[string]string{"a.txt": "1"},
-			wantMeta: map[string]string{"title": "chore: release go 0.2.0\n"},
 		},
 		{
 			name:     "relative metadata directory",
@@ -198,12 +189,6 @@ func TestRun(t *testing.T) {
 			if tt.dirOffset != "" {
 				dir = filepath.Join(root, tt.dirOffset)
 			}
-			if tt.viaLink {
-				dir = filepath.Join(t.TempDir(), "link")
-				if err := os.Symlink(root, dir); err != nil {
-					t.Fatal(err)
-				}
-			}
 			err := releaseprep.Run(t.Context(), releaseprep.Options{Args: args, Dir: dir, Exec: exec, Node: node})
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
@@ -230,6 +215,46 @@ func TestRun(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestRunLogicalCwd is separate from TestRun because t.Chdir cannot be used in
+// parallel tests. The process enters the worktree through a symlink, so
+// os.Getwd reports the logical path while Node's realpathSync used the
+// physical one; both an empty Dir and a relative metadata path must still work.
+func TestRunLogicalCwd(t *testing.T) {
+	phys := t.TempDir()
+	root := filepath.Join(phys, "wt")
+	for _, d := range []string{root, filepath.Join(phys, "meta-rel")} {
+		if err := os.Mkdir(d, 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(phys, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(filepath.Join(link, "wt"))
+	exec := func(_ context.Context, name string, a ...string) (string, error) {
+		switch name + " " + strings.Join(a[:min(len(a), 2)], " ") {
+		case "git rev-parse --show-toplevel":
+			return root, nil
+		case "git status --porcelain", "git branch --show-current":
+			return "", nil
+		}
+		return "abc", nil // HEAD and both main lookups
+	}
+	node := func(_ context.Context, a ...string) error {
+		return os.WriteFile(a[6], []byte(candidateJSON(true, files{{"a.txt", "1"}})), 0o600)
+	}
+	err := releaseprep.Run(t.Context(), releaseprep.Options{Args: []string{"rp", "../meta-rel"}, Exec: exec, Node: node})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{filepath.Join(root, "a.txt"), filepath.Join(phys, "meta-rel", "title")} {
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("missing %s: %v", p, err)
+		}
 	}
 }
 

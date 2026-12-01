@@ -264,14 +264,21 @@ func Run(ctx context.Context, opts Options) error {
 
 // realpath resolves symlinks, reporting a missing path like Node's realpathSync.
 func realpath(p string) (string, error) {
-	// Absolute first: Node resolves "." against the physical cwd, not $PWD.
-	abs, err := filepath.Abs(p)
-	if err != nil {
-		return "", err
+	// Node resolves relative paths against the physical cwd, not $PWD.
+	abs := p
+	if !filepath.IsAbs(p) {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return "", err
+		}
+		if cwd, err = filepath.EvalSymlinks(cwd); err != nil {
+			return "", err
+		}
+		abs = filepath.Join(cwd, p)
 	}
 	r, err := filepath.EvalSymlinks(abs)
 	if errors.Is(err, fs.ErrNotExist) {
-		return "", fmt.Errorf("ENOENT: no such file or directory, lstat '%s'", firstMissing(p))
+		return "", fmt.Errorf("ENOENT: no such file or directory, lstat '%s'", firstMissing(abs))
 	}
 	if err != nil {
 		return "", err
