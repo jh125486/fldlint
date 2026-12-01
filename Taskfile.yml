@@ -293,10 +293,12 @@ tasks:
       - node scripts/corpus/run.mjs compare tmp/corpus/result.json
 
   corpus:ci:
-    desc: Run the corpus, then summary, then compare, as the weekly workflow does (compare still runs after a failed run; the exit code is non-zero if either failed). The summary goes to $GITHUB_STEP_SUMMARY when set, else stdout
+    deps: [js:install]
+    desc: Run the corpus, then summary, then compare, as the weekly workflow does (compare still runs after a failed run; the exit code is non-zero if either failed). The summary goes to $GITHUB_STEP_SUMMARY when set, else stdout. Removes a stale tmp/corpus/result.json first; installs the JS prerequisites first (corpus:run does not, the workflow runs npm ci itself)
     cmds:
       - |
         status=0
+        rm -f tmp/corpus/result.json
         task corpus:run -- {{.CLI_ARGS}} || status=$?
         task corpus:summary >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}" || status=$?
         task corpus:compare || status=$?
