@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 import { readFileSync } from "node:fs";
+import { isAbsolute } from "node:path";
 import type { Rule, SourceCode } from "eslint";
-import { detect, INVALID_UTF8_MESSAGE, isValidUtf8, UNVERIFIED_UTF8_MESSAGE, mayBeInvalidUtf8, plan, type CallSite, type ScopeManager } from "@fldlint/core";
+import { clientImportsFor, detect, INVALID_UTF8_MESSAGE, isValidUtf8, UNVERIFIED_UTF8_MESSAGE, mayBeInvalidUtf8, nodeModuleHost, plan, type CallSite, type ModuleCache, type ScopeManager } from "@fldlint/core";
 import { rules as specRules, skipCategories, type PlanResult, type Rule as SpecRule } from "@fldlint/spec";
 
 interface Finding {
@@ -14,7 +15,12 @@ const DOCS_URL = "https://github.com/jh125486/fldlint/tree/main/js/packages/esli
 // One detect() per file, shared by every fldlint rule (about 15 of them).
 const cache = new WeakMap<object, Finding[]>();
 
-function findings(sourceCode: SourceCode): Finding[] {
+// Cross-file client proofs (ADR 013), shared by every rule and every file of the process.
+// Entries revalidate against the files on disk each time they are used, so a long-lived
+// host (an editor) never sees a stale proof.
+const moduleCache: ModuleCache = new Map();
+
+function findings(sourceCode: SourceCode, filename: string): Finding[] {
   let found = cache.get(sourceCode);
   if (!found) {
     // ESLint strips a leading BOM from sourceCode.text, as core does; ranges agree.
@@ -24,6 +30,8 @@ function findings(sourceCode: SourceCode): Finding[] {
       sourceCode.scopeManager as unknown as ScopeManager,
       sourceCode.text,
       sourceCode.visitorKeys as never,
+      // Only a real file has a place to resolve relative imports from (not a processor's code block).
+      isAbsolute(filename) ? clientImportsFor(filename, nodeModuleHost, moduleCache) : undefined,
     ).map((site) => ({ site, result: plan(site) }));
     cache.set(sourceCode, found);
   }
@@ -109,7 +117,7 @@ function makeRule(spec: SpecRule): Rule.RuleModule {
             context.report({ loc: { line: 1, column: 0 }, messageId: utf8 });
             return;
           }
-          for (const { site, result } of findings(sourceCode)) {
+          for (const { site, result } of findings(sourceCode, context.filename === context.physicalFilename ? context.physicalFilename : "")) {
             if (site.ruleId !== spec.id) continue;
             // getLocFromIndex yields 1-based line and 0-based UTF-16 column, which
             // ESLint prints 1-based: the spec's column.

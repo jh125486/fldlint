@@ -84,9 +84,15 @@ Some expected files record what the tools do today even though it is wrong.
 Each is tracked in an issue; when one is fixed, run `task e2e:update` and
 review the diff.
 
-| Issue | Behaviour | Where it is recorded |
-|-------|-----------|----------------------|
-| #101 | JS does not report a client imported from another file or package | `e2e/js/mixed/expected/eslint.txt` (no finding for `beta.ts` and `local.ts`) |
+None at the moment.
+
+### Documented limitation: clients imported by package name (JS)
+
+JS follows only relative imports to prove a client defined in another file
+([ADR 013](adr/013-js-relative-import-client-proof.md)). A client imported by
+package name (the `@e2e/lib` import in `e2e/js/mixed`'s `beta.ts`) is not
+proven, so that call gets no finding; Go and Java resolve it with type
+information. Recorded in `e2e/js/mixed/expected/eslint.txt`.
 
 ### Documented limitation: files with a BOM or CR get no fix (Go)
 
