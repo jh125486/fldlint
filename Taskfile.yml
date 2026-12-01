@@ -359,63 +359,74 @@ tasks:
       - node --test scripts/bench/*.test.mjs
 
   conformance:js:
-    desc: Report mode, JS fixture conformance (core, eslint-plugin, codemod; vitest tap-flat) as 'result js <case> <pass|fail|skip>' lines in tmp/conformance/js.txt. Test failures do not fail the task
+    desc: Report mode, JS fixture conformance (core, eslint-plugin, codemod; vitest tap-flat), one run per package, as 'result js <case> <pass|fail|skip>' lines in tmp/conformance/js.txt and 'status <package> <exit code> <result lines>' lines in js.status. Never fails itself, conformance:check does
     deps: [js:install]
     cmds:
       - mkdir -p tmp/conformance
       - cd js && npm run build --silent
-      - cd js && npm test --silent -w @fldlint/core -w eslint-plugin-fldlint -w @fldlint/codemod -- conformance codemod --reporter=tap-flat > ../tmp/conformance/js.tap || true
       - |
-        set -e
-        # A fixture line reads '<ok|not ok> N - <file> > ... > fixtures/<rule>/<id>/case.yaml[ [parser]] > <title>[ # SKIP]'.
-        grep -E '^(not )?ok [0-9]+ - .* > fixtures/[^ ]+/case\.yaml' tmp/conformance/js.tap |
-          sed -E 's#^(not ok|ok) .* > fixtures/([^ ]+)/case\.yaml.*$#\1 \2 &#' |
-          awk '{ s = ($1 == "not") ? "fail" : ($0 ~ /# SKIP/ ? "skip" : "pass"); id = ($1 == "not") ? $3 : $2; print "result js " id " " s }' > tmp/conformance/js.txt
-        test -s tmp/conformance/js.txt || { echo "conformance:js: no fixture results in tmp/conformance/js.tap (build or harness error?)" >&2; exit 1; }
-        echo "conformance:js: $(wc -l < tmp/conformance/js.txt | tr -d ' ') assertions"
+        set -u
+        d=tmp/conformance
+        : > $d/js.txt; : > $d/js.status
+        for p in @fldlint/core eslint-plugin-fldlint @fldlint/codemod; do
+          f=$d/js-$(echo "$p" | tr -c 'A-Za-z0-9\n' '-').tap
+          rc=0
+          (cd js && npm test --silent -w "$p" -- conformance codemod --reporter=tap-flat) > "$f" 2>&1 || rc=$?
+          # A fixture line reads '<ok|not ok> N - <file> > ... > fixtures/<rule>/<id>/case.yaml[ [parser]] > <title>[ # SKIP]'.
+          n=$(grep -E '^(not )?ok [0-9]+ - .* > fixtures/[^ ]+/case\.yaml' "$f" |
+            sed -E 's#^(not ok|ok) .* > fixtures/([^ ]+)/case\.yaml.*$#\1 \2 &#' |
+            awk '{ s = ($1 == "not") ? "fail" : ($0 ~ /# SKIP/ ? "skip" : "pass"); id = ($1 == "not") ? $3 : $2; print "result js " id " " s }' | tee -a $d/js.txt | wc -l | tr -d ' ')
+          echo "status js:$p $rc $n" >> $d/js.status
+        done
+        cat $d/js.status
 
   conformance:go:
-    desc: Report mode, Go fixture conformance (go/conformance TestConformance, go test -v) as 'result go <case> <pass|fail|skip>' lines in tmp/conformance/go.txt
+    desc: Report mode, Go fixture conformance (go/conformance TestConformance, go test -v) as 'result go <case> <pass|fail|skip>' lines in tmp/conformance/go.txt and a 'status' line in go.status. Never fails itself, conformance:check does
     cmds:
       - mkdir -p tmp/conformance
-      - cd go && go test -count=1 -v -run 'TestConformance$' ./conformance > ../tmp/conformance/go.log || true
       - |
-        set -e
-        sed -nE 's#^ *--- (PASS|FAIL|SKIP): TestConformance/([^ ]+) .*#\1 \2#p' tmp/conformance/go.log |
-          awk '{ print "result go " $2 " " tolower($1) }' > tmp/conformance/go.txt
-        test -s tmp/conformance/go.txt || { echo "conformance:go: no TestConformance results in tmp/conformance/go.log (build error?)" >&2; exit 1; }
-        echo "conformance:go: $(wc -l < tmp/conformance/go.txt | tr -d ' ') cases"
+        set -u
+        d=tmp/conformance
+        rc=0
+        (cd go && go test -count=1 -v -run 'TestConformance$' ./conformance) > $d/go.log 2>&1 || rc=$?
+        sed -nE 's#^ *--- (PASS|FAIL|SKIP): TestConformance/([^ ]+) .*#\1 \2#p' $d/go.log |
+          awk '{ print "result go " $2 " " tolower($1) }' > $d/go.txt
+        echo "status go $rc $(wc -l < $d/go.txt | tr -d ' ')" > $d/go.status
+        cat $d/go.status
 
   conformance:java:
-    desc: Report mode, Java fixture conformance (ConformanceTest prints 'conformance-case java <case> <status>' lines) as 'result java <case> <pass|fail|skip>' lines in tmp/conformance/java.txt (JDK 21; FLDLINT_SKIP_JAVA=1 skips and writes none)
+    desc: Report mode, Java fixture conformance (ConformanceTest prints 'conformance-case java <case> <status>' lines) as 'result java <case> <pass|fail|skip>' lines in tmp/conformance/java.txt and a 'status' line in java.status (JDK 21; FLDLINT_SKIP_JAVA=1 skips and writes none). Never fails itself, conformance:check does
     cmds:
       - mkdir -p tmp/conformance
       - |
-        if [ "$FLDLINT_SKIP_JAVA" = "1" ]; then echo "conformance:java skipped (FLDLINT_SKIP_JAVA=1)"; : > tmp/conformance/java.txt; exit 0; fi
-        (cd java && ./mvnw -B -q test -Dtest=ConformanceTest > ../tmp/conformance/java.log 2>&1) || true
-        sed -nE 's#^conformance-case java ([^ ]+) ([a-z]+)$#result java \1 \2#p' tmp/conformance/java.log > tmp/conformance/java.txt
-        test -s tmp/conformance/java.txt || { echo "conformance:java: no results in tmp/conformance/java.log (build error?)" >&2; exit 1; }
-        echo "conformance:java: $(wc -l < tmp/conformance/java.txt | tr -d ' ') cases"
+        set -u
+        d=tmp/conformance
+        : > $d/java.txt; : > $d/java.status
+        if [ "${FLDLINT_SKIP_JAVA:-}" = "1" ]; then echo "conformance:java skipped (FLDLINT_SKIP_JAVA=1)"; exit 0; fi
+        rc=0
+        (cd java && ./mvnw -B -q test -Dtest=ConformanceTest) > $d/java.log 2>&1 || rc=$?
+        sed -nE 's#^conformance-case java ([^ ]+) ([a-z]+)$#result java \1 \2#p' $d/java.log > $d/java.txt
+        echo "status java $rc $(wc -l < $d/java.txt | tr -d ' ')" > $d/java.status
+        cat $d/java.status
 
   conformance:matrix:
-    desc: Run every language's conformance harness in report mode and write tmp/conformance/conformance.json (one object per case with js, go and java, each pass, fail, pending or n/a) and summary.md (for $GITHUB_STEP_SUMMARY). n/a = no expect.<lang> in case.yaml; pending = expected but the harness did not run it or skipped it. A failing case does not fail the task, see conformance:gate
+    desc: Run all three language harnesses in report mode (all always run, in sequence), write tmp/conformance/conformance.json (one object per case with js, go and java, each pass, fail, pending or n/a) and summary.md (for $GITHUB_STEP_SUMMARY), then fail if any harness exited non-zero, produced no results, or ran a case the spec marks n/a. n/a = no expect.<lang> in spec.json; pending = expected but the harness did not run it or skipped it. See also conformance:gate
     cmds:
       - task: conformance:js
       - task: conformance:go
       - task: conformance:java
       - task: conformance:merge
+      - task: conformance:check
 
   conformance:merge:
-    desc: Merge tmp/conformance/{js,go,java}.txt with the case list and the per-language expectations of spec/fixtures/*/*/case.yaml into conformance.json and summary.md
+    desc: Merge tmp/conformance/{js,go,java}.txt with the case list and the per-language expectations of spec/generated/spec.json (needs jq) into conformance.json and summary.md. Exits non-zero if a harness passed or failed a case the spec marks n/a for it
     cmds:
       - |
         set -e
         d=tmp/conformance
         {
-          (cd spec/fixtures && find . -name case.yaml | sed -E 's#^\./(.*)/case\.yaml$#\1#') | LC_ALL=C sort | sed 's/^/case /'
-          for l in js go java; do
-            (cd spec/fixtures && grep -rlE "^  $l:" --include=case.yaml . | sed -E "s#^\./(.*)/case\.yaml\$#expect $l \1#")
-          done
+          jq -r '.cases[] | "case \(.path)"' spec/generated/spec.json | LC_ALL=C sort
+          jq -r '.cases[] | .path as $p | .case.expect | keys[] | "expect \(.) \($p)"' spec/generated/spec.json
           cat $d/js.txt $d/go.txt $d/java.txt
         } > $d/raw.txt
         awk -v json=$d/conformance.json -v md=$d/summary.md '
@@ -430,7 +441,10 @@ tasks:
               id = ids[i]; row = "| " id " |"; obj = ""
               for (j = 1; j <= 3; j++) {
                 l = L[j]; k = l SUBSEP id
-                if (!((l, id) in want)) s = "n/a"
+                if (!((l, id) in want)) {
+                  s = "n/a"
+                  if ((k in bad) || (k in ok)) { print "conformance:merge: " l " ran " id " but the spec has no expect." l > "/dev/stderr"; err = 1 }
+                }
                 else if (k in bad) s = "fail"
                 else if (k in ok) s = "pass"
                 else s = "pending"
@@ -448,9 +462,18 @@ tasks:
               tot = tot " " cnt[l, "pass"] + 0 " pass, " cnt[l, "fail"] + 0 " fail, " cnt[l, "pending"] + 0 " pending, " cnt[l, "n/a"] + 0 " n/a |"
             }
             print tot > md
+            exit err
           }' $d/raw.txt
         echo "conformance:merge: wrote $d/conformance.json and $d/summary.md"
         tail -1 $d/summary.md
+
+  conformance:check:
+    desc: Fail if any harness run recorded in tmp/conformance/*.status exited non-zero or produced no result lines (a missing or empty status means the harness did not run)
+    cmds:
+      - |
+        set -eu
+        cat tmp/conformance/js.status tmp/conformance/go.status tmp/conformance/java.status |
+          awk '$3 != 0 { print "conformance:check: " $2 " exited " $3 > "/dev/stderr"; bad = 1 } $4 == 0 { print "conformance:check: " $2 " produced no results" > "/dev/stderr"; bad = 1 } { n++ } END { if (n == 0) { print "conformance:check: no harness ran" > "/dev/stderr"; bad = 1 } exit bad }'
 
   conformance:gate:
     desc: Engine-complete gate. Fails if any case is pending or fail for a language in FLDLINT_ENGINES (comma list, e.g. FLDLINT_ENGINES=js,go,java; unset or empty gates nothing). Run after conformance:matrix
@@ -466,10 +489,202 @@ tasks:
         done
         exit $rc
 
-  workflows:test:
-    desc: Table test for the CI change classifier, plus release-pipeline guards (heredoc syntax, config shape, prepare script, Release Please versions) and the Dependabot verifiers
+  ci:classify:
+    desc: Print CI scope flags for changes from a base ref to HEAD (pass the ref after --, or omit it to read paths from stdin)
     cmds:
-      - bash .github/scripts/classify-changes.test.sh
+      - |
+        set -eu
+        set --{{range .CLI_ARGS_LIST}} {{. | shellQuote}}{{end}}
+
+        classify_paths() {
+          go=false js=false java=false workflows=false n=0 nondocs=0
+          cr=$(printf '\r')
+          all() { go=true js=true java=true; }
+
+          while IFS= read -r p || [ -n "$p" ]; do
+            p=${p%"$cr"}
+            [ -n "$p" ] || continue
+            n=$((n + 1))
+            case $p in .github/* | Taskfile.yml | go/go.mod | go/go.sum | release-please-config.json | .release-please-manifest.json | docs/releasing.md) workflows=true ;; esac
+            case $p in
+              # Generated files (Taskfile GEN_FILES), shared fixtures and the spec generator:
+              # every language consumes them, and spec:check must see them.
+              js/packages/spec/* | go/conformance/testdata/* | spec/generated/spec.json \
+                | go/internal/spec/rules_gen.go | go/internal/spec/testdata/spec.json \
+                | java/src/main/java/io/github/jh125486/fldlint/spec/RulesGen.java) all ;;
+              # The Java rule table is generated from the spec by go/internal/spec/gen.
+              go/internal/spec/*) go=true java=true ;;
+              go/*) go=true ;;
+              js/*) js=true ;;
+              java/*) java=true ;;
+              # Shared inputs: spec, task runner, workflows, tool versions, root manifests.
+              spec/* | Taskfile.yml | .github/* | .mise.toml | .tool-versions | go.work | go.work.sum \
+                | package.json | package-lock.json | pnpm-lock.yaml | pnpm-workspace.yaml | yarn.lock \
+                | pom.xml | build.gradle | build.gradle.kts | settings.gradle | settings.gradle.kts) all ;;
+              # End-to-end scenarios: the Go ones run in go:test, the JS and Java ones in the e2e
+              # job; their shared runner (e2e/run.mjs and anything else at the top) feeds both.
+              e2e/go/*) go=true ;;
+              e2e/js/*) js=true ;;
+              e2e/java/*) java=true ;;
+              e2e/*) js=true java=true ;;
+              # Release docs are checked against the release config (release-config.test.mjs).
+              docs/releasing.md) ;;
+              # Documentation outside the code trees.
+              docs/* | *.md) continue ;;
+              # Unknown: run everything.
+              *) all ;;
+            esac
+            nondocs=$((nondocs + 1))
+          done
+
+          # Empty input: run everything.
+          if [ "$n" -eq 0 ]; then all; workflows=true; fi
+
+          shared=true
+          if [ "$n" -gt 0 ] && [ "$nondocs" -eq 0 ]; then shared=false; fi
+
+          printf 'go=%s\njs=%s\njava=%s\nshared=%s\nworkflows=%s\n' "$go" "$js" "$java" "$shared" "$workflows"
+        }
+
+        case "$#" in
+          0) classify_paths ;;
+          1)
+            base=$(git rev-parse --verify --end-of-options "$1^{commit}")
+            # A rename counts at both its old and new paths. Keep non-ASCII paths unquoted.
+            paths=$(git -c core.quotePath=false diff --no-renames --name-only "$base" HEAD --)
+            printf '%s\n' "$paths" | classify_paths
+            ;;
+          *)
+            echo "Usage: task ci:classify -- <base-ref>" >&2
+            exit 1
+            ;;
+        esac
+
+  ci:classify:test:
+    desc: Test the CI change classifier with path lists and Git base refs
+    cmds:
+      - |
+        set -eu
+        fail=0
+
+        check() {
+          name=$1
+          got=$(printf '%b' "$2" | task ci:classify) || exit 1
+          set -- $3
+          want=$(printf 'go=%s\njs=%s\njava=%s\nshared=%s\nworkflows=%s\n' "$@")
+          if [ "$got" = "$want" ]; then
+            echo "ok   $name"
+          else
+            printf "FAIL %s\ngot:\n%s\nwant:\n%s\n" "$name" "$got" "$want" >&2
+            fail=1
+          fi
+        }
+
+        # Paths are inputs only and need not exist in the checkout.
+        #     name                      paths                                               go    js    java  shared workflows
+        check "go only"                 'go/internal/x/x.go\n'                              "true false false true false"
+        check "js only"                 'js/packages/core/src/a.ts\njs/package-lock.json\n' "false true false true false"
+        check "java only"               'java/pom.xml\njava/smoke/pom.xml\n'                "false false true true false"
+        check "go and js"               'go/a.go\njs/b.ts\n'                                "true true false true false"
+        check "go md stays go"          'go/README.md\n'                                    "true false false true false"
+        check "go spec gen feeds java"  'go/internal/spec/gen/main.go\n'                    "true false true true false"
+        check "spec change is all"      'spec/rules/x.yaml\n'                               "true true true true false"
+        check "Taskfile is all"         'Taskfile.yml\n'                                    "true true true true true"
+        check "workflow is all"         '.github/workflows/ci.yml\n'                        "true true true true true"
+        check "dependabot auto-merge"    '.github/workflows/dependabot-auto-merge.yml\n'    "true true true true true"
+        check "action is all"           '.github/actions/foo/action.yml\n'                  "true true true true true"
+        check "script is all"           '.github/scripts/classify-changes.sh\n'             "true true true true true"
+        check "mise is all"             '.mise.toml\n'                                      "true true true true false"
+        check "tool-versions is all"    '.tool-versions\n'                                  "true true true true false"
+        check "go.work is all"          'go.work\n'                                         "true true true true false"
+        check "root lockfile is all"    'package-lock.json\n'                               "true true true true false"
+        check "docs dir only"           'docs/adr/009.md\ndocs/m0-contract.md\n'            "false false false false false"
+        check "root md only"            'README.md\nCONTRIBUTING.md\n'                      "false false false false false"
+        check "docs plus go"            'docs/a.md\ngo/a.go\n'                              "true false false true false"
+        check "rename go to docs"       'go/a.go\ndocs/a.md\n'                              "true false false true false"
+        check "rename docs to js"       'docs/a.ts\njs/a.ts\n'                              "false true false true false"
+        check "rename across langs"     'go/a.go\njs/a.go\n'                                "true true false true false"
+        check "rename within java"      'java/src/A.java\njava/src/B.java\n'                "false false true true false"
+        check "docs-dir code file"      'docs/example.go\n'                                 "false false false false false"
+        check "unknown root file"       'LICENSE\n'                                         "true true true true false"
+        check "unknown path with docs"  'docs/a.md\nmystery/x.bin\n'                        "true true true true false"
+        check "non-ASCII code path"     'go/café.go\n'                           "true false false true false"
+        check "empty list"              ''                                                  "true true true true true"
+        check "blank lines only"        '\n\n'                                              "true true true true true"
+        check "CRLF input"              'java/a.java\r\n'                                   "false false true true false"
+        check "no trailing newline"     'js/a.ts'                                           "false true false true false"
+        check "gen RulesGen.java"       'java/src/main/java/io/github/jh125486/fldlint/spec/RulesGen.java\n' "true true true true false"
+        check "gen rules.gen.ts"        'js/packages/spec/src/rules.gen.ts\n'              "true true true true false"
+        check "gen rules_gen.go"        'go/internal/spec/rules_gen.go\n'                  "true true true true false"
+        check "gen spec.json"           'spec/generated/spec.json\n'                       "true true true true false"
+        check "gen go testdata spec"    'go/internal/spec/testdata/spec.json\n'            "true true true true false"
+        check "js spec package"         'js/packages/spec/src/bin/gen.ts\n'                "true true true true false"
+        check "conformance fixtures"    'go/conformance/testdata/fixtures/a.yaml\n'        "true true true true false"
+        check "path with spaces"        'go/my dir/a b.go\n'                               "true false false true false"
+        check "near-miss specx"         'go/internal/specx/a.go\n'                         "true false false true false"
+        check ".github README"          '.github/README.md\n'                              "true true true true true"
+        check "release config"          'release-please-config.json\n'                     "true true true true true"
+        check "release manifest"        '.release-please-manifest.json\n'                  "true true true true true"
+        check "releasing doc"           'docs/releasing.md\n'                              "false false false true true"
+        check "go.mod is workflows"     'go/go.mod\n'                                      "true false false true true"
+        check "go.sum is workflows"     'go/go.sum\n'                                      "true false false true true"
+        check "go source not workflows" 'go/a.go\n'                                        "true false false true false"
+        check "golangci plugin source"  'go/golangci/plugin.go\n'                         "true false false true false"
+        check "golangci plugin go.mod"  'go/golangci/go.mod\n'                            "true false false true false"
+        check "golangci plugin testdata" 'go/golangci/testdata/.custom-gcl.yml\n'         "true false false true false"
+        check ".gitattributes"          '.gitattributes\n'                                 "true true true true false"
+        check "e2e go scenario"         'e2e/go/mixed/project/app/handlers.go\n'           "true false false true false"
+        check "e2e go expected"         'e2e/go/mixed/expected/report.txt\n'               "true false false true false"
+        check "e2e js scenario"         'e2e/js/mixed/scenario.json\n'                     "false true false true false"
+        check "e2e java scenario"       'e2e/java/multi-module/project/pom.xml\n'          "false false true true false"
+        check "e2e runner is js+java"   'e2e/run.mjs\n'                                    "false true true true false"
+        check "e2e unknown top file"    'e2e/other.txt\n'                                  "false true true true false"
+        check "e2e go plus java"        'e2e/go/a/scenario.json\ne2e/java/b/scenario.json\n' "true false true true false"
+        check "non-ASCII docs path"     'docs/café.md\n'                         "false false false false false"
+        check "non-ASCII unknown path"  'données/a.bin\n'                                  "true true true true false"
+
+        exit "$fail"
+      - |
+        set -eu
+        work=$(mktemp -d)
+        trap 'rm -rf "$work"' EXIT
+
+        # Keep Git hooks, signing and worktree settings out of the fixture.
+        git_local_env=$(git rev-parse --local-env-vars)
+        unset $git_local_env
+        export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+        export GIT_AUTHOR_NAME='Classifier Test' GIT_AUTHOR_EMAIL=classifier@example.invalid
+        export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
+        git init -q --template= "$work"
+        cp Taskfile.yml "$work/Taskfile.yml"
+        mkdir "$work/go" "$work/js"
+        printf '%s\n' 'rename fixture' > "$work/go/flag.go"
+        git -C "$work" add -- go/flag.go
+        git -C "$work" commit -qm 'Add fixture'
+        git -C "$work" mv -- go/flag.go js/flag.ts
+        git -C "$work" commit -qm 'Move fixture across languages'
+
+        task --dir "$work" ci:classify -- HEAD^1 > "$work/actual"
+        printf '%s\n' go=true js=true java=false shared=true workflows=false > "$work/expected"
+        diff -u "$work/expected" "$work/actual"
+        echo "ok   Git base ref counts both paths of a rename"
+
+        # Task writes GitHub Actions error annotations to stdout on failure.
+        if GITHUB_ACTIONS=false task --dir "$work" ci:classify -- missing-base > "$work/actual" 2>/dev/null; then
+          echo "FAIL invalid base ref succeeded" >&2
+          exit 1
+        fi
+        if [ -s "$work/actual" ]; then
+          echo "FAIL invalid base ref emitted output" >&2
+          cat "$work/actual" >&2
+          exit 1
+        fi
+        echo "ok   invalid base ref fails without output"
+
+  workflows:test:
+    desc: CI change classifier tests, release-pipeline guards (heredoc syntax, config shape, prepare script, Release Please versions) and the Dependabot verifiers
+    cmds:
+      - task: ci:classify:test
       - node --test .github/scripts/release-config.test.mjs
       - node --test .github/scripts/verify-action-pins.test.mjs .github/scripts/verify-pr-commits.test.mjs
 
