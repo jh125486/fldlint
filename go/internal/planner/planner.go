@@ -274,6 +274,8 @@ func PlanFile(fi FileInfo, sites []CallSite) []Result {
 // back keeping the smallest end seen, so a call is nested when a later-starting
 // one ends no later than it does.
 func markNested(sites []CallSite, results []Result) {
+	// Sites are distinct *ast.CallExpr nodes, so two rewrites never share both
+	// start and end (an identical-span pair would mark only the first nested).
 	var idx []int
 	for i := range sites {
 		if results[i].Kind == KindRewrite {

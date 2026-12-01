@@ -311,19 +311,31 @@ func h() {
 			return planner.FileInfo{Fset: fset, File: file, Src: []byte(localSrc)}, sites
 		}
 	}
-	// nestedCase builds two rewrite sites where the first call contains the
-	// second (`a(b())`), in the given order.
-	nestedCase := func(innerFirst bool) func(*testing.T) (planner.FileInfo, []planner.CallSite) {
+	// spanCase builds two sites on src, the outer call (the whole expression)
+	// and the inner one, in the given order. A true innerDynamic makes the
+	// inner call a dynamic-key skip. innerArg selects `a(b())` (the inner call
+	// is an argument), otherwise `a(x)(y)` (the inner call is the callee, so
+	// both start at the same position and the outer one is longer).
+	spanCase := func(innerArg, innerFirst, innerDynamic bool) func(*testing.T) (planner.FileInfo, []planner.CallSite) {
 		return func(t *testing.T) (planner.FileInfo, []planner.CallSite) {
-			e, err := parser.ParseExpr(`a(b())`)
+			src := `a(x)(y)`
+			if innerArg {
+				src = `a(b())`
+			}
+			e, err := parser.ParseExpr(src)
 			if err != nil {
 				t.Fatal(err)
 			}
 			outer := e.(*ast.CallExpr)
-			inner := outer.Args[0].(*ast.CallExpr)
+			inner, _ := outer.Fun.(*ast.CallExpr)
+			if innerArg {
+				inner = outer.Args[0].(*ast.CallExpr)
+			}
+			innerFacts := good()
+			innerFacts.KeyStatic = !innerDynamic
 			sites := []planner.CallSite{
 				{Call: outer, Method: "BoolVariation", Facts: good()},
-				{Call: inner, Method: "BoolVariation", Facts: good()},
+				{Call: inner, Method: "BoolVariation", Facts: innerFacts},
 			}
 			if innerFirst {
 				sites[0], sites[1] = sites[1], sites[0]
@@ -331,6 +343,9 @@ func h() {
 			fset, file := parse(t, importSrc)
 			return planner.FileInfo{Fset: fset, File: file, Src: []byte(importSrc)}, sites
 		}
+	}
+	nestedCase := func(innerFirst bool) func(*testing.T) (planner.FileInfo, []planner.CallSite) {
+		return spanCase(true, innerFirst, false)
 	}
 	tests := []struct {
 		name  string
@@ -364,6 +379,26 @@ func h() {
 		{
 			name:  "nesting does not depend on source order of the sites",
 			setup: nestedCase(true),
+			want:  []want{{kind: planner.KindRewrite, imports: true}, {kind: planner.KindRewrite, nested: true}},
+		},
+		{
+			name:  "a rewrite containing a skipped call is not nested and keeps its fix",
+			setup: spanCase(true, false, true),
+			want:  []want{{kind: planner.KindRewrite, imports: true}, skipped("dynamic-key")},
+		},
+		{
+			name:  "a skipped call listed first does not nest the rewrite that contains it",
+			setup: spanCase(true, true, true),
+			want:  []want{skipped("dynamic-key"), {kind: planner.KindRewrite, imports: true}},
+		},
+		{
+			name:  "same start, outer longer: only the inner call keeps its fix",
+			setup: spanCase(false, false, false),
+			want:  []want{{kind: planner.KindRewrite, nested: true}, {kind: planner.KindRewrite, imports: true}},
+		},
+		{
+			name:  "same start, outer longer, inner listed first",
+			setup: spanCase(false, true, false),
 			want:  []want{{kind: planner.KindRewrite, imports: true}, {kind: planner.KindRewrite, nested: true}},
 		},
 		{
