@@ -1,0 +1,2 @@
+bench:budget: tools/internal/bench/testdata/reports/missing.json not found (run task bench first)
+task: Failed to run task "bench:budget": exit status 1

@@ -1,0 +1,140 @@
+[
+  {
+    "lang": "go",
+    "name": "conformance/DetectSite/static-key",
+    "iterations": 200,
+    "metrics": {},
+    "ns_per_op": 7277,
+    "bytes_per_op": 5866,
+    "allocs_per_op": 88
+  },
+  {
+    "lang": "go",
+    "name": "conformance/AnalyzerPackage/calls=10",
+    "iterations": 100,
+    "metrics": {
+      "ns/call": 26756
+    },
+    "ns_per_op": 267557,
+    "input": {
+      "unit": "calls",
+      "size": 10
+    },
+    "bytes_per_op": 106579,
+    "allocs_per_op": 788
+  },
+  {
+    "lang": "go",
+    "name": "conformance/Order/b",
+    "iterations": 5,
+    "metrics": {
+      "widgets/op": 7
+    },
+    "allocs_per_op": 12.5,
+    "bytes_per_op": 3,
+    "ns_per_op": 1250
+  },
+  {
+    "lang": "go",
+    "name": "conformance/Order/dup",
+    "iterations": 5,
+    "metrics": {
+      "weird/op": 4
+    },
+    "ns_per_op": 2
+  },
+  {
+    "lang": "go",
+    "name": "conformance/Odd/x",
+    "iterations": 5,
+    "metrics": {},
+    "ns_per_op": 10
+  },
+  {
+    "lang": "go",
+    "name": "conformance/NoSuffix",
+    "iterations": 7,
+    "metrics": {},
+    "ns_per_op": 0.2345
+  },
+  {
+    "lang": "go",
+    "name": "conformance/Sub/with-dash-name",
+    "iterations": 3,
+    "metrics": {},
+    "ns_per_op": 99999999999,
+    "bytes_per_op": 1e-7
+  },
+  {
+    "lang": "go",
+    "name": "internal/sarif/Convert/files=100",
+    "iterations": 5,
+    "metrics": {
+      "MB/s": 8.49,
+      "ns/diag": 20870
+    },
+    "ns_per_op": 2087042,
+    "input": {
+      "unit": "diags",
+      "size": 100
+    },
+    "bytes_per_op": 1470076,
+    "allocs_per_op": 11931
+  },
+  {
+    "lang": "go",
+    "name": "example.com/other/Other",
+    "iterations": 1,
+    "metrics": {},
+    "ns_per_op": 5
+  },
+  {
+    "lang": "go",
+    "name": "example.com/other/Special/Infinity",
+    "iterations": 5,
+    "metrics": {},
+    "ns_per_op": null,
+    "bytes_per_op": 10
+  },
+  {
+    "lang": "go",
+    "name": "example.com/other/Special/neg-Infinity",
+    "iterations": 5,
+    "metrics": {},
+    "ns_per_op": 5,
+    "bytes_per_op": null
+  },
+  {
+    "lang": "go",
+    "name": "example.com/other/Special/plus-Infinity",
+    "iterations": 5,
+    "metrics": {},
+    "ns_per_op": 5,
+    "allocs_per_op": null
+  },
+  {
+    "lang": "go",
+    "name": "example.com/other/Special/nan-metric",
+    "iterations": 5,
+    "metrics": {},
+    "ns_per_op": 5,
+    "allocs_per_op": 7
+  },
+  {
+    "lang": "go",
+    "name": "example.com/other/Special/inf-metric",
+    "iterations": 5,
+    "metrics": {
+      "y/op": 7
+    },
+    "ns_per_op": 5
+  },
+  {
+    "lang": "go",
+    "name": "example.com/other/Special/hex",
+    "iterations": 5,
+    "metrics": {},
+    "ns_per_op": 16,
+    "allocs_per_op": 1000
+  }
+]

@@ -1,0 +1,1 @@
+compare: reports/no-results.json is not a benchmark report (no "results" array)
