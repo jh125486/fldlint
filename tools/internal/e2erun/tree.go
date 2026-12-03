@@ -2,7 +2,9 @@ package e2erun
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 )
@@ -52,7 +54,10 @@ func (t *Tree) Paths() []string { return t.keys }
 func ReadTree(dir string, ignore map[string]bool) (*Tree, error) {
 	t := NewTree()
 	if _, err := os.Stat(dir); err != nil {
-		return t, nil //nolint:nilerr // a missing tree is an empty tree
+		if errors.Is(err, fs.ErrNotExist) {
+			return t, nil // a missing tree is an empty tree
+		}
+		return nil, err
 	}
 	var walk func(d string) error
 	walk = func(d string) error {

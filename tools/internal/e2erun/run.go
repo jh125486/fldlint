@@ -306,7 +306,7 @@ func (r *runner) step(ctx context.Context, st *scenarioState, step *Step) error 
 		}
 		out, err := r.formatBaseline(ctx, Fingerprints(from.stdout))
 		if err != nil {
-			return err
+			return fmt.Errorf("step %s: %w", step.Name, err)
 		}
 		st.baseline = filepath.Join(st.tmp, "fldlint-baseline.json")
 		if err := os.WriteFile(st.baseline, []byte(out), 0o644); err != nil { //nolint:gosec // G306: a temp file
@@ -345,7 +345,7 @@ func (r *runner) runStep(ctx context.Context, st *scenarioState, step *Step) err
 		}
 		out, err := r.fingerprintTool(ctx, st.work, args)
 		if err != nil {
-			return err
+			return fmt.Errorf("step %s: %w", step.Name, err)
 		}
 		res = &result{stdout: out}
 	} else {

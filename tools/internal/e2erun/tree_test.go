@@ -78,9 +78,36 @@ func TestReadTree(t *testing.T) {
 	if e, _ := got.Get("dirlink"); !e.Link || string(e.Data) != "a" {
 		t.Errorf("a symlinked directory is not followed, got %+v", e)
 	}
-	missing, err := e2erun.ReadTree(filepath.Join(dir, "nope"), ignore)
-	if err != nil || missing.Len() != 0 {
-		t.Errorf("a missing directory is an empty tree, got %d %v", missing.Len(), err)
+	locked := func(rel string) func(t *testing.T) string {
+		return func(t *testing.T) string {
+			if os.Geteuid() == 0 {
+				t.Skip("root can read anything")
+			}
+			p := filepath.Join(dir, rel)
+			if err := os.MkdirAll(filepath.Join(p, "in"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(p, 0); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(p, 0o700) }) //nolint:gosec // G302: a directory, restored so TempDir can remove it
+			return p
+		}
+	}
+	for _, tt := range []struct {
+		name    string
+		dir     func(t *testing.T) string
+		sub     string
+		wantErr bool
+	}{
+		{"missing directory is an empty tree", func(*testing.T) string { return filepath.Join(dir, "nope") }, "", false},
+		{"unreadable directory is an error", locked("locked"), "", true},
+		{"directory under an unsearchable one is an error", locked("locked2"), "in", true},
+	} {
+		got, err := e2erun.ReadTree(filepath.Join(tt.dir(t), tt.sub), ignore)
+		if tt.wantErr != (err != nil) || (err == nil && got.Len() != 0) {
+			t.Errorf("%s: got %v, %v", tt.name, got, err)
+		}
 	}
 }
 

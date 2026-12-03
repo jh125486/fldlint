@@ -345,6 +345,15 @@ func TestRun(t *testing.T) {
 			runs: []invocation{{args: []string{"js"}, wantExit: 1, wantErr: []string{"node: exit status 1", "boom"}}},
 		},
 		{
+			name:    "a node that hangs hits the step timeout",
+			fakeBin: true,
+			timeout: 200 * time.Millisecond,
+			files: with(map[string]string{
+				"bin/node":             "#!/bin/sh\nexec sleep 30\n",
+				base + "scenario.json": `{"steps":[{"name":"fp","run":["fingerprints"]}]}`}),
+			runs: []invocation{{args: []string{"js"}, wantExit: 1, wantErr: []string{"step fp: timed out after 200ms"}}},
+		},
+		{
 			name: "mvn maps to the wrapper with the version",
 			files: map[string]string{
 				"java/pom.xml": "<artifactId>fldlint-rewrite</artifactId><version>1.2.3</version>", "java/mvnw": fakeEcho,

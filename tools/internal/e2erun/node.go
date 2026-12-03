@@ -68,12 +68,17 @@ func (r *runner) callNode(ctx context.Context, in bridgeInput) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	cmd := exec.CommandContext(ctx, r.node, "--input-type=module", "-e", nodeBridge) //nolint:gosec // G204: fixed program and arguments
+	cctx, cancel := context.WithTimeout(ctx, r.timeout)
+	defer cancel()
+	cmd := exec.CommandContext(cctx, r.node, "--input-type=module", "-e", nodeBridge) //nolint:gosec // G204: fixed program and arguments
 	cmd.Dir = r.root
 	cmd.Stdin = bytes.NewReader(payload)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
+		if cctx.Err() != nil && ctx.Err() == nil {
+			return "", fmt.Errorf("timed out after %s", r.timeout)
+		}
 		return "", fmt.Errorf("node: %w\n%s", err, stderr.String())
 	}
 	return decodeLossy(stdout.Bytes()), nil
