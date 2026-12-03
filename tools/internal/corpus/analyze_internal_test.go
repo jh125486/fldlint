@@ -72,10 +72,17 @@ func TestRemoveNpmrc(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(root, "link")); err != nil { // a symlinked directory is not followed
 		t.Fatal(err)
 	}
+	// A committed .npmrc that is a symlink is removed too; its target is not touched.
+	if err := os.MkdirAll(filepath.Join(root, "sym"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(outside, ".npmrc"), filepath.Join(root, "sym", ".npmrc")); err != nil {
+		t.Fatal(err)
+	}
 	if err := removeNpmrc(root); err != nil {
 		t.Fatal(err)
 	}
-	gone := []string{".npmrc", "a/.npmrc", "a/b/.npmrc", "target/real/.npmrc"}
+	gone := []string{".npmrc", "a/.npmrc", "a/b/.npmrc", "target/real/.npmrc", "sym/.npmrc"}
 	kept := []string{"a/keep.txt", "node_modules/p/.npmrc", ".git/.npmrc"}
 	for _, rel := range gone {
 		if _, err := os.Lstat(filepath.Join(root, rel)); err == nil {

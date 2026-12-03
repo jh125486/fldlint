@@ -59,7 +59,6 @@ func (r *Runner) handleSignals(exit func(int)) func() {
 	go func() {
 		select {
 		case sig := <-ch:
-			r.stopping.Store(true)
 			r.KillAll()
 			if sig == syscall.SIGINT {
 				exit(130)
@@ -175,8 +174,13 @@ func buildWord(b *Build) string {
 // toFixed0 is JavaScript's (x).toFixed(0): halves round up.
 func toFixed0(x float64) string { return strconv.FormatFloat(math.Floor(x+0.5), 'f', 0, 64) }
 
-// toFixed1 is JavaScript's (x).toFixed(1) (a one-decimal tie is never exactly representable, so no rounding rule differs).
-func toFixed1(x float64) string { return strconv.FormatFloat(x, 'f', 1, 64) }
+// toFixed1 is JavaScript's (x).toFixed(1): the exactly representable ties (x.25, x.75) round up.
+func toFixed1(x float64) string {
+	if q := x * 4; q == math.Floor(q) && math.Mod(q, 2) == 1 {
+		x = (math.Floor(x*10) + 1) / 10
+	}
+	return strconv.FormatFloat(x, 'f', 1, 64)
+}
 
 func (r *Runner) cmdRun(argv []string) error {
 	lang := arg(argv, "--lang", "all")
@@ -208,11 +212,11 @@ func (r *Runner) cmdRun(argv []string) error {
 	if err != nil {
 		return err
 	}
+	defer r.handleSignals(os.Exit)()
+	defer r.KillAll()
 	if r.caches, err = InitCaches(prep); err != nil {
 		return err
 	}
-	defer r.handleSignals(os.Exit)()
-	defer r.KillAll()
 	results := map[string]*RepoResult{}
 	langs := map[string]bool{}
 	for _, repo := range repos {

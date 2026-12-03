@@ -104,13 +104,14 @@ func removeNpmrc(dir string) error {
 		p := filepath.Join(dir, e.Name())
 		switch {
 		case e.Name() == "node_modules" || e.Name() == ".git":
+		case e.Name() == ".npmrc":
+			// Also when it is a symlink: Remove deletes the link, not its target.
+			if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+				return err
+			}
 		case e.Type()&os.ModeSymlink != 0:
 		case e.IsDir():
 			if err := removeNpmrc(p); err != nil {
-				return err
-			}
-		case e.Name() == ".npmrc":
-			if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
 				return err
 			}
 		}

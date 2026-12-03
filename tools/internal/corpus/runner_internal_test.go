@@ -237,6 +237,45 @@ func TestRunnerKillAll(t *testing.T) {
 	}
 }
 
+// TestRunnerStopping: once KillAll ran (a signal arrived), a step that follows the killed one must
+// not start a process or make a temp dir; otherwise the main goroutine would start the next repo's
+// git and builds before the handler exits.
+func TestRunnerStopping(t *testing.T) {
+	t.Parallel()
+	r := newTestRunner(t, map[string]string{"PATH": os.Getenv("PATH"), "RUNNER_TEMP": t.TempDir()})
+	dir := t.TempDir()
+	ready := filepath.Join(dir, "ready")
+	done := make(chan result)
+	go func() { done <- r.sh("sh", []string{"-c", "touch " + ready + "; sleep 60"}, shOpts{}) }()
+	for i := 0; i < 1000; i++ {
+		if _, err := os.Stat(ready); err == nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	r.KillAll()
+	if x := <-done; !x.Signaled {
+		t.Fatalf("%+v", x)
+	}
+	marker := filepath.Join(dir, "second")
+	x := r.sh("touch", []string{marker}, shOpts{})
+	if x.Code != 127 {
+		t.Errorf("a step after KillAll must be refused: %+v", x)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Error("a process started after KillAll")
+	}
+	if d, err := r.makeTmp("late-"); err == nil {
+		t.Errorf("a temp dir was made after KillAll: %s", d)
+	}
+	if entries, _ := os.ReadDir(r.Env["RUNNER_TEMP"]); len(entries) != 0 {
+		t.Errorf("temp dirs left behind: %v", entries)
+	}
+	if r.tmpDirs != nil {
+		t.Error("tmpDirs was re-created")
+	}
+}
+
 func TestHandleSignals(t *testing.T) {
 	// Not parallel: it raises a process-wide signal that the test installs a handler for.
 	tests := []struct {

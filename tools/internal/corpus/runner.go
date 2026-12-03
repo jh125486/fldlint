@@ -128,10 +128,17 @@ func (r *Runner) sh(name string, args []string, o shOpts) result {
 	ownProcessGroup(c)
 	var stdout, stderr bytes.Buffer
 	c.Stdout, c.Stderr = &stdout, &stderr
+	// Start and register under the lock that KillAll takes, so nothing starts once it ran and
+	// KillAll cannot miss a child that starts concurrently.
+	r.mu.Lock()
+	if r.stopping.Load() {
+		r.mu.Unlock()
+		return result{Code: 127, Stderr: "corpus: stopping, not starting " + name}
+	}
 	if err := c.Start(); err != nil {
+		r.mu.Unlock()
 		return result{Code: 127, Stderr: err.Error()}
 	}
-	r.mu.Lock()
 	if r.children == nil {
 		r.children = map[*exec.Cmd]struct{}{}
 	}
@@ -171,8 +178,10 @@ func (r *Runner) sh(name string, args []string, o shOpts) result {
 }
 
 // KillAll kills every running child's process group and removes the temp dirs.
+// Afterwards the runner refuses to start processes or make temp dirs.
 func (r *Runner) KillAll() {
 	r.mu.Lock()
+	r.stopping.Store(true)
 	for c := range r.children {
 		killGroup(c)
 	}
@@ -198,6 +207,11 @@ func (r *Runner) makeTmp(prefix string) (string, error) {
 		return "", err
 	}
 	r.mu.Lock()
+	if r.stopping.Load() {
+		r.mu.Unlock()
+		_ = os.RemoveAll(d)
+		return "", errors.New("corpus: stopping")
+	}
 	if r.tmpDirs == nil {
 		r.tmpDirs = map[string]struct{}{}
 	}
