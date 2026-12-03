@@ -1,0 +1,22 @@
+[
+  {
+    "name": "TestConvertScaling/files",
+    "ok": false,
+    "detail": ""
+  },
+  {
+    "name": "TestConvertScaling/onefile",
+    "ok": true,
+    "detail": "factor=0.97 limit=3 per-diag-1000=21us per-diag-10000=20us"
+  },
+  {
+    "name": "TestAnalyzerScaling/one_function",
+    "ok": false,
+    "detail": "factor=7.01 limit=3 per-call-100=2µs per-call-1000=14µs"
+  },
+  {
+    "name": "TestAnalyzerScaling/function_per_call",
+    "ok": true,
+    "detail": ""
+  }
+]

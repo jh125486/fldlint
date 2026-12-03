@@ -1,0 +1,6 @@
+[
+  "guard did not finish: TestAnalyzerScaling/function_per_call",
+  "guard did not finish: TestConvertScaling/files",
+  "guard did not finish: TestConvertScaling/onefile",
+  "go test reported a panic, timeout or build failure"
+]

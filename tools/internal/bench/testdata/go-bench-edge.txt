@@ -1,0 +1,18 @@
+goos: darwin
+pkg: github.com/jh125486/fldlint/go/conformance
+BenchmarkDetectSite/static-key-18   	  200	      7277 ns/op	    5866 B/op	      88 allocs/op
+BenchmarkAnalyzerPackage/calls=10-18  100  267557 ns/op  10.00 calls  26756 ns/call  106579 B/op  788 allocs/op
+BenchmarkOrder/b-4  5  12.5 allocs/op  3 B/op  1.25e3 ns/op  7 widgets/op
+BenchmarkOrder/dup-4  5  1 ns/op  2 ns/op  3 weird/op  4 weird/op
+BenchmarkNoNs/x-4  5  10 B/op
+BenchmarkNaN/x-4  5  abc ns/op  10 B/op
+BenchmarkOdd/x-4  5  10 ns/op  5
+BenchmarkNoSuffix  7  0.2345 ns/op
+BenchmarkSub/with-dash-name-8  3  99999999999 ns/op  1e-7 B/op
+pkg: github.com/jh125486/fldlint/go/internal/sarif
+BenchmarkConvert/files=100-18  5  2087042 ns/op  8.49 MB/s  100.0 diags  20870 ns/diag  1470076 B/op  11931 allocs/op
+pkg: example.com/other
+BenchmarkOther-2  1  5 ns/op
+Benchmark
+PASS
+ok  	github.com/jh125486/fldlint/go/conformance	1.0s

@@ -1,0 +1,116 @@
+{
+  "env": {
+    "machine": {
+      "os": "Darwin 25.0.0",
+      "arch": "arm64",
+      "cpu": "Apple M5 Pro",
+      "logical_cpus": 18,
+      "memory_gb": 48
+    },
+    "tool": {
+      "node": "v26.14.0"
+    },
+    "measured": "2026-12-03T10:05:00.000Z"
+  },
+  "results": [
+    {
+      "lang": "js",
+      "name": "core/analyze/calls=100",
+      "ns_per_op": 12500000,
+      "median_ms": 12.5,
+      "min_ms": 11.25,
+      "runs": 5,
+      "input": {
+        "unit": "calls",
+        "size": 100
+      }
+    },
+    {
+      "lang": "js",
+      "name": "core/analyze/calls=1000",
+      "ns_per_op": 400250000,
+      "median_ms": 400.25,
+      "min_ms": 360.225,
+      "runs": 5,
+      "input": {
+        "unit": "calls",
+        "size": 100
+      }
+    },
+    {
+      "lang": "js",
+      "name": "core/analyze/large-file",
+      "ns_per_op": 900000000,
+      "median_ms": 900,
+      "min_ms": 810,
+      "runs": 5,
+      "input": {
+        "unit": "calls",
+        "size": 100
+      }
+    },
+    {
+      "lang": "js",
+      "name": "eslint/no-rules",
+      "ns_per_op": 300125000,
+      "median_ms": 300.125,
+      "min_ms": 270.1125,
+      "runs": 5,
+      "input": {
+        "unit": "calls",
+        "size": 100
+      },
+      "reports": 7
+    },
+    {
+      "lang": "js",
+      "name": "eslint/all-rules(12)",
+      "ns_per_op": 540000000,
+      "median_ms": 540,
+      "min_ms": 486,
+      "runs": 5,
+      "input": {
+        "unit": "calls",
+        "size": 100
+      }
+    },
+    {
+      "lang": "js",
+      "name": "eslint/plugin-cost-all-vs-single",
+      "ratio": null,
+      "informational": true,
+      "input": {
+        "unit": "files",
+        "size": 1000
+      }
+    },
+    {
+      "lang": "js",
+      "name": "eslint/timing",
+      "supported": true,
+      "eslint": "10.15.0",
+      "rules": [
+        {
+          "rule": "a/b",
+          "ms": 1.5,
+          "percent": 12.3
+        }
+      ],
+      "input": {
+        "unit": "files",
+        "size": 1000
+      }
+    },
+    {
+      "lang": "js",
+      "name": "unicode \"quoted\" <tag> & é \t   \u0001",
+      "ns_per_op": 1125,
+      "note": "0.1+0.2=0.30000000000000004",
+      "big": 1e+21,
+      "tiny": 1e-7,
+      "neg": -0.5,
+      "nil": null,
+      "flag": false
+    }
+  ]
+}

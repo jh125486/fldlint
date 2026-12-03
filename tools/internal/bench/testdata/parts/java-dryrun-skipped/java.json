@@ -1,0 +1,22 @@
+{
+  "env": {
+    "machine": {
+      "os": "Darwin 25.0.0",
+      "arch": "arm64",
+      "cpu": "Apple M5 Pro",
+      "logical_cpus": 18,
+      "memory_gb": 48
+    },
+    "tool": {
+      "jdk": "openjdk version \"21.0.13.1\" 2026-01-20"
+    },
+    "measured": "2026-12-03T10:10:00.000Z"
+  },
+  "results": [
+    {
+      "lang": "java",
+      "name": "rewrite-dryrun/smoke",
+      "skipped": "install failed"
+    }
+  ]
+}

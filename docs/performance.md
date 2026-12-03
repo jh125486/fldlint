@@ -16,6 +16,14 @@ task bench:java     # tmp/bench/java.json (skipped without a JDK, or with FLDLIN
 task bench:report   # merge what is already in tmp/bench
 ```
 
+The orchestration (running the three workloads, parsing the Go guard output,
+writing and merging the reports, `bench:compare`, `bench:budget`) is one Go
+program, `tools/cmd/bench`, with its logic and tests in `tools/internal/bench`;
+the tasks build and run it. The workloads stay in their own language: Go
+`testing.B`, the Java `FldlintBench`, and the JS workload `js/bench/js.mjs`
+(it measures the JS libraries, so it cannot be Go, and `task bench:js` builds
+the packages and runs it).
+
 The Go and JS parts need only the Go toolchain and Node (after `npm ci`), and
 write only under `tmp/bench` (plus the usual build output of `npm run build`).
 The Java part has side effects beyond `tmp/`: `task bench:java` runs
@@ -28,8 +36,8 @@ Inputs are generated from fixed seeds and are the same on every run.
 | Language | What is measured | Where |
 |----------|------------------|-------|
 | Go | `detect.Env.Site` and `planner.Plan` on one call per rule shape (static key, dynamic key, method expression, `*Ctx`, parenthesized key); the whole analyzer on a generated package of 1, 10, 100 and 1000 calls (two layouts, see below); `sarif.Convert` on 100, 1000 and 10000 diagnostics, in many files and in one file. `-benchmem` gives `B/op` and `allocs/op` | `go/conformance/bench_test.go`, `go/internal/sarif/bench_test.go` |
-| JS | `@fldlint/core` `analyze` and `rewrite` on a file with about 1, 10, 100 and 1000 calls and on a 7,645-line file with 5 calls; ESLint with the whole plugin on a 1,000-file tree (no rules, the busiest single rule, all rules) and its `TIMING=all` table; the codemod bundle on the same tree | `scripts/bench/js.mjs` |
-| Java | `Planner.plan` per outcome; `ClientBindingProof.prove` and a whole `BoolVariationToOpenFeature` recipe run on a class with 1, 10, 100 and 1000 calls; `rewrite:dryRun` on `java/smoke` | `java/src/test/java/io/github/jh125486/fldlint/FldlintBench.java`, `scripts/bench/run.mjs` |
+| JS | `@fldlint/core` `analyze` and `rewrite` on a file with about 1, 10, 100 and 1000 calls and on a 7,645-line file with 5 calls; ESLint with the whole plugin on a 1,000-file tree (no rules, the busiest single rule, all rules) and its `TIMING=all` table; the codemod bundle on the same tree | `js/bench/js.mjs` |
+| Java | `Planner.plan` per outcome; `ClientBindingProof.prove` and a whole `BoolVariationToOpenFeature` recipe run on a class with 1, 10, 100 and 1000 calls; `rewrite:dryRun` on `java/smoke` | `java/src/test/java/io/github/jh125486/fldlint/FldlintBench.java`; the `rewrite:dryRun` timing is taken by `tools/internal/bench` |
 
 The Go linear-scaling guards (`TestAnalyzerScaling`, `TestConvertScaling`) run
 only when `FLDLINT_BENCH_GUARD=1`, which `task bench:go` sets. They compare the
@@ -359,7 +367,8 @@ the whole benchmark, not per call.
 tolerance` up to budget x tolerance (1.5 in the file, `BENCH_TOLERANCE=<n>`
 overrides it) and `OVER` beyond that; a budget with no measurement (for example
 Java skipped) is `not measured`. It exits non-zero only when the report is
-missing, never for a slow result, and no pull request runs it.
+missing or not a valid report (or `BENCH_TOLERANCE` is not a number), never for a
+slow result, and no pull request runs it. It needs nothing beyond the Go toolchain.
 
 `.github/workflows/bench.yml` runs `task bench` and `task bench:budget` weekly
 and on `workflow_dispatch`, and uploads `tmp/bench` as the `bench-report`

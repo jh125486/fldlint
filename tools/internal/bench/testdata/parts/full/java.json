@@ -1,0 +1,38 @@
+{
+  "env": {
+    "machine": {
+      "os": "Darwin 25.0.0",
+      "arch": "arm64",
+      "cpu": "Apple M5 Pro",
+      "logical_cpus": 18,
+      "memory_gb": 48
+    },
+    "tool": {
+      "jdk": "openjdk version \"21.0.13.1\" 2026-01-20"
+    },
+    "measured": "2026-12-03T10:10:00.000Z"
+  },
+  "results": [
+    {
+      "lang": "java",
+      "name": "recipe/migrate/calls=1",
+      "ns_per_op": 99000000,
+      "runs": 7,
+      "input": {
+        "unit": "calls",
+        "size": 1
+      }
+    },
+    {
+      "lang": "java",
+      "name": "rewrite-dryrun/smoke",
+      "ns_per_op": 9500000000,
+      "first_run_ns": 12000000000,
+      "runs": 3,
+      "input": {
+        "unit": "project",
+        "size": 1
+      }
+    }
+  ]
+}
