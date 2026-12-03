@@ -41,6 +41,19 @@ the changed-paths classifier (`task ci:classify`): a change
 under `e2e/js` or `e2e/java` turns on the `js` or `java` flag, one under `e2e/go`
 turns on `go`, and any other file under `e2e/`, or a change to the runner itself (`tools/cmd/e2e`, `tools/internal/e2erun`), turns on both `js` and `java`. The `fingerprints` tool and the baseline file are produced by `@fldlint/core` through `node`, so the JS build (`js/packages/core/dist`) must exist, which `task e2e:js` ensures.
 
+## Runners and shared code
+
+The Go scenarios (`go/e2e/e2e_test.go`, in the `go/` module) and the JS and
+Java scenarios (`tools/internal/e2erun`, in the `tools/` module) use separate
+runners, because the `go/` module cannot import `tools/` without a cross-module
+dependency. They duplicate the tree comparison and recording, the
+`scenario.json` parsing and step fields, the orphan sweep, and the
+`$ cmd / exit / --- stdout / --- stderr` recording with `<tmp>` normalisation.
+Two ways to share them later: move the language-independent core into a package
+or module both import, or move the Go scenario driver into `tools/` as another
+language of the same command (which changes how `task go:test` covers the Go
+scenarios, so it is a separate change).
+
 ## Scenarios
 
 | Ecosystem | Scenario | Covers |
@@ -133,7 +146,7 @@ The fields of a step:
 | `contains` | Substrings the output must contain |
 | `noRecord` | Do not record the output (Maven console output, `go fix` output that varies by Go version) |
 | `sortLines` | Sort output lines before recording (parallel tools) |
-| `scrub` | JS and Java runner: `[[regex, replacement]]` applied to the output (ids, durations); the regexp is Go (RE2) syntax, so no lookaround or backreferences, and the replacement understands `$1`, `$&` and `$$` |
+| `scrub` | JS and Java runner: `[[regex, replacement]]` applied to the output (ids, durations); the regexp follows Go (RE2) semantics, not JavaScript's: no lookaround or backreferences, `.` matches `\r` and is rune-based, `\s` and `\w` are ASCII-only, `(?m)` is accepted, and an empty match right after a match is skipped; the replacement understands `$1`, `$&` and `$$` |
 | `sameOutputAs`, `sameFingerprintsAs` | Require the output, or the set of fingerprints, to equal an earlier step's |
 | `writeBaseline` | Build the shared baseline file from an earlier step's fingerprints, record it, and make it available as `{baseline}` |
 | `patch` (Java) | Record this file (`target/rewrite/rewrite.patch`) as `expected/<name>.patch`, minus its `index` lines |

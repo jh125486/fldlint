@@ -42,6 +42,11 @@ type Options struct {
 	Env []string
 	// StepTimeout bounds each command (DefaultStepTimeout when zero).
 	StepTimeout time.Duration
+	// MaxOutput caps each output stream of a command (DefaultMaxOutput when zero).
+	MaxOutput int
+	// WaitDelay is how long to wait for a finished command's pipes to close
+	// (5s when zero).
+	WaitDelay time.Duration
 	// Node is the node executable ("node" when empty).
 	Node string
 }
@@ -50,6 +55,8 @@ type runner struct {
 	root, lang, node string
 	update           bool
 	timeout          time.Duration
+	maxOutput        int
+	waitDelay        time.Duration
 	env              []string
 	ignore           map[string]bool
 	fldlintVersion   string
@@ -103,6 +110,13 @@ func Run(ctx context.Context, o Options) int {
 	r.root = abs
 	if r.node == "" {
 		r.node = "node"
+	}
+	r.maxOutput, r.waitDelay = o.MaxOutput, o.WaitDelay
+	if r.maxOutput == 0 {
+		r.maxOutput = DefaultMaxOutput
+	}
+	if r.waitDelay == 0 {
+		r.waitDelay = 5 * time.Second
 	}
 	if r.timeout == 0 {
 		r.timeout = DefaultStepTimeout
@@ -659,13 +673,21 @@ func (r *runner) exec(ctx context.Context, st *scenarioState, stepName string, a
 	cmd := exec.CommandContext(cctx, prog, args...) //nolint:gosec // G204: the commands are the scenario's own
 	cmd.Dir = st.work
 	cmd.Env = append(append([]string(nil), r.env...), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null", "FORCE_COLOR=0", "NO_COLOR=1")
-	cmd.WaitDelay = 5 * time.Second
+	cmd.WaitDelay = r.waitDelay
 	if input != nil {
 		cmd.Stdin = bytes.NewReader(input)
 	}
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	stdout, stderr := &limitWriter{max: r.maxOutput, cancel: cancel}, &limitWriter{max: r.maxOutput, cancel: cancel}
+	cmd.Stdout, cmd.Stderr = stdout, stderr
 	err := cmd.Run()
+	if stdout.over || stderr.over {
+		return nil, fmt.Errorf("step %s: output exceeds %d bytes", stepName, r.maxOutput)
+	}
+	// A command that exited 0 but left a background process holding its pipes
+	// open is a success: the output it wrote before WaitDelay is what we record.
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil
+	}
 	if cctx.Err() != nil && ctx.Err() == nil {
 		return nil, fmt.Errorf("step %s: timed out after %s", stepName, r.timeout)
 	}
@@ -677,7 +699,28 @@ func (r *runner) exec(ctx context.Context, st *scenarioState, stepName string, a
 		}
 		exit = ee.ExitCode()
 	}
-	return &result{stdout: decodeLossy(stdout.Bytes()), stderr: decodeLossy(stderr.Bytes()), exit: exit}, nil
+	return &result{stdout: decodeLossy(stdout.buf.Bytes()), stderr: decodeLossy(stderr.buf.Bytes()), exit: exit}, nil
+}
+
+// DefaultMaxOutput caps each of a command's output streams (the limit of the
+// JavaScript runner this replaces).
+const DefaultMaxOutput = 256 * 1024 * 1024
+
+// limitWriter buffers up to max bytes; past that it cancels the command and fails.
+type limitWriter struct {
+	buf    bytes.Buffer
+	max    int
+	over   bool
+	cancel context.CancelFunc
+}
+
+func (w *limitWriter) Write(p []byte) (int, error) {
+	if w.buf.Len()+len(p) > w.max {
+		w.over = true
+		w.cancel()
+		return 0, errors.New("output limit exceeded")
+	}
+	return w.buf.Write(p)
 }
 
 // commandFor maps a step's command to the program and arguments that run it.

@@ -52,7 +52,10 @@ func SortCSV(text string) string {
 // Normalize makes recorded output independent of the machine: the temporary
 // directory (real path first, since on macOS the temp dir is a symlink) becomes
 // <tmp>, each scrub pair [regexp, replacement] is applied in order, and with
-// sortLines the lines are sorted.
+// sortLines the lines are sorted. Scrub regexps follow Go's RE2 semantics, not
+// JavaScript's: no lookaround or backreferences, `.` matches `\r` and is
+// rune-based, `\s` and `\w` are ASCII-only, `(?m)` is accepted, and an empty
+// match right after a match is skipped.
 func Normalize(text, tmp string, scrub [][2]string, sortLines bool) (string, error) {
 	realTmp, err := filepath.EvalSymlinks(tmp)
 	if err != nil {

@@ -26,11 +26,21 @@ func writeFiles(t *testing.T, root string, files map[string]string) {
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(p, []byte(data), 0o644); err != nil {
+		mode := os.FileMode(0o644)
+		if b := filepath.Base(rel); b == "mvnw" || b == "npx" || b == "node" {
+			mode = 0o755
+		}
+		if err := os.WriteFile(p, []byte(data), mode); err != nil {
 			t.Fatal(err)
 		}
 	}
 }
+
+// fakeNode answers the runner's own bridge call (it gets --input-type=module)
+// by echoing its standard input, and any other call by echoing its arguments.
+const fakeNode = "#!/bin/sh\nif [ \"$1\" = --input-type=module ]; then cat; else echo \"node $@\"; fi\n"
+
+const fakeEcho = "#!/bin/sh\necho \"$(basename $0) $@\"\n"
 
 func TestRun(t *testing.T) {
 	t.Parallel()
@@ -51,6 +61,11 @@ func TestRun(t *testing.T) {
 		name    string
 		files   map[string]string
 		timeout time.Duration
+		// maxOutput and waitDelay override the runner's defaults.
+		maxOutput int
+		waitDelay time.Duration
+		// fakeBin gives the runner a fake node (Options.Node and first on PATH, which the real npx finds through its shebang).
+		fakeBin bool
 		after   func(t *testing.T, root string) // between invocations is not needed; runs after all of them
 		runs    []invocation
 	}{
@@ -253,6 +268,97 @@ func TestRun(t *testing.T) {
 			runs:  []invocation{{args: []string{"java"}, wantExit: 1, wantErr: []string{"e2e:"}}},
 		},
 		{
+			name:      "a step whose output is over the limit",
+			maxOutput: 100,
+			files:     with(map[string]string{base + "scenario.json": `{"steps":[{"name":"big","run":["sh","-c","yes | head -c 100000; sleep 30"]}]}`}),
+			runs:      []invocation{{args: []string{"js"}, wantExit: 1, wantErr: []string{"step big: output exceeds 100 bytes"}}},
+		},
+		{
+			name:      "a command that leaves a background process holding its pipes is a success",
+			waitDelay: 100 * time.Millisecond,
+			files:     with(map[string]string{base + "scenario.json": `{"steps":[{"name":"bg","run":["sh","-c","sleep 2 & echo hi"],"noRecord":true,"contains":["hi"]}]}`}),
+			runs:      []invocation{{args: []string{"js"}, wantExit: 0}},
+		},
+		{
+			name:    "eslint, codemod and git commands are mapped to their programs",
+			fakeBin: true,
+			files: with(map[string]string{
+				"bin/node": fakeNode,
+				base + "scenario.json": `{"git":true,"steps":[
+{"name":"eslint","run":["eslint","--x","{project}"]},
+{"name":"codemod","run":["codemod","--extra"]},
+{"name":"git","run":["git","config","--get","user.name"]}]}`}),
+			runs: []invocation{{args: []string{"js", "--update"}, wantExit: 0}},
+			after: func(t *testing.T, root string) {
+				t.Helper()
+				for f, w := range map[string]string{
+					"eslint.txt":  "--- stdout\nnode " + root + "/js/node_modules/eslint/bin/eslint.js --x <tmp>/project\n",
+					"codemod.txt": "--yes codemod@1.18.7 workflow run -w " + root + "/js/packages/codemod -t <tmp>/project --no-interactive --extra\n",
+					"git.txt":     "--- stdout\ne2e\n",
+				} {
+					b, _ := os.ReadFile(filepath.Join(root, "e2e/js/s/expected", f))
+					if !strings.Contains(string(b), w) {
+						t.Errorf("%s = %q, want %q", f, b, w)
+					}
+				}
+			},
+		},
+		{
+			name:    "the fingerprint tool and the baseline go through node",
+			fakeBin: true,
+			files: with(map[string]string{
+				"bin/node":                fakeNode,
+				base + "project/src/a.ts": "x", base + "project/src/a.d.ts": "x", base + "project/node_modules/n.ts": "x",
+				base + "project/eslint.config.ts": "x", base + "project/src/b.txt": "x",
+				base + "scenario.json": `{"steps":[
+{"name":"gen","run":["sh","-c","echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],"noRecord":true},
+{"name":"baseline","writeBaseline":"gen"},
+{"name":"fp","run":["fingerprints","--baseline","{baseline}"]}]}`}),
+			runs: []invocation{{args: []string{"js", "--update"}, wantExit: 0}},
+			after: func(t *testing.T, root string) {
+				t.Helper()
+				dir := filepath.Join(root, "e2e/js/s/expected")
+				b, _ := os.ReadFile(filepath.Join(dir, "baseline.txt"))
+				if !strings.Contains(string(b), `"mode":"baseline"`) || !strings.Contains(string(b), `"fingerprints":["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]`) {
+					t.Errorf("baseline.txt = %s", b)
+				}
+				b, _ = os.ReadFile(filepath.Join(dir, "fp.txt"))
+				got := string(b)
+				for _, w := range []string{`"mode":"fingerprints"`, `"baselineFlag":true`, `"baseline":"<tmp>/fldlint-baseline.json"`, `"rel":"src/a.ts"`, "js/packages/core/dist/index.js"} {
+					if !strings.Contains(got, w) {
+						t.Errorf("fp.txt lacks %s:\n%s", w, got)
+					}
+				}
+				for _, w := range []string{"a.d.ts", "node_modules", "eslint.config", "b.txt"} {
+					if strings.Contains(got, `"rel":"`+w) || strings.Contains(got, "/"+w+`"`) {
+						t.Errorf("fp.txt must not list %s:\n%s", w, got)
+					}
+				}
+			},
+		},
+		{
+			name:    "a failing node is a step error",
+			fakeBin: true,
+			files: with(map[string]string{
+				"bin/node":             "#!/bin/sh\necho boom >&2\nexit 1\n",
+				base + "scenario.json": `{"steps":[{"name":"fp","run":["fingerprints"]}]}`}),
+			runs: []invocation{{args: []string{"js"}, wantExit: 1, wantErr: []string{"node: exit status 1", "boom"}}},
+		},
+		{
+			name: "mvn maps to the wrapper with the version",
+			files: map[string]string{
+				"java/pom.xml": "<artifactId>fldlint-rewrite</artifactId><version>1.2.3</version>", "java/mvnw": fakeEcho,
+				"e2e/java/s/project/p.txt": "x", "e2e/java/s/scenario.json": `{"steps":[{"name":"mvn","run":["mvn","verify"]}]}`},
+			runs: []invocation{{args: []string{"java", "--update"}, wantExit: 0}},
+			after: func(t *testing.T, root string) {
+				t.Helper()
+				b, _ := os.ReadFile(filepath.Join(root, "e2e/java/s/expected/mvn.txt"))
+				if !strings.HasSuffix(string(b), "--- stdout\nmvnw -B -Dfldlint.version=1.2.3 verify\n") {
+					t.Errorf("mvn.txt = %q", b)
+				}
+			},
+		},
+		{
 			name:  "an invalid scenario file",
 			files: with(map[string]string{base + "scenario.json": `{`}),
 			runs:  []invocation{{args: []string{"js"}, wantExit: 1, wantErr: []string{"s: "}}},
@@ -265,7 +371,11 @@ func TestRun(t *testing.T) {
 			writeFiles(t, root, tt.files)
 			for i, inv := range tt.runs {
 				var stdout, stderr bytes.Buffer
-				got := e2erun.Run(t.Context(), e2erun.Options{Root: root, Args: inv.args, Stdout: &stdout, Stderr: &stderr, StepTimeout: tt.timeout, Env: os.Environ()})
+				env, node := os.Environ(), ""
+				if tt.fakeBin {
+					env, node = append(env, "PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH")), filepath.Join(root, "bin/node")
+				}
+				got := e2erun.Run(t.Context(), e2erun.Options{Root: root, Args: inv.args, Stdout: &stdout, Stderr: &stderr, StepTimeout: tt.timeout, Env: env, Node: node, MaxOutput: tt.maxOutput, WaitDelay: tt.waitDelay})
 				if got != inv.wantExit {
 					t.Fatalf("run %d %v: exit %d, want %d\nstdout:\n%s\nstderr:\n%s", i, inv.args, got, inv.wantExit, stdout.String(), stderr.String())
 				}
