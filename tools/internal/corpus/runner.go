@@ -214,21 +214,21 @@ func (r *Runner) makeTmp(prefix string) (string, error) {
 	if base == "" {
 		base = os.TempDir()
 	}
+	// Make and register the dir under the lock KillAll takes: either KillAll ran first and nothing
+	// is made, or it sees the dir and removes it, so none is left behind when the handler exits.
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.stopping.Load() {
+		return "", errors.New("corpus: stopping")
+	}
 	d, err := os.MkdirTemp(base, prefix)
 	if err != nil {
 		return "", err
-	}
-	r.mu.Lock()
-	if r.stopping.Load() {
-		r.mu.Unlock()
-		_ = os.RemoveAll(d)
-		return "", errors.New("corpus: stopping")
 	}
 	if r.tmpDirs == nil {
 		r.tmpDirs = map[string]struct{}{}
 	}
 	r.tmpDirs[d] = struct{}{}
-	r.mu.Unlock()
 	return d, nil
 }
 

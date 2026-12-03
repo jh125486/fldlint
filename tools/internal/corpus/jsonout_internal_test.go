@@ -65,6 +65,34 @@ func TestDecodeGeneric(t *testing.T) {
 	}
 }
 
+// The verdicts are those of Node's JSON.parse on the same texts.
+func TestDecodeGenericTrailingData(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		in   string
+		ok   bool
+	}{
+		{"value", `{"a":1}`, true},
+		{"value and whitespace", "{\"a\":1} \n\t\r\n", true},
+		{"leading whitespace", "\n {\"a\":1}", true},
+		{"a second value", `{"a":1}{"b":2}`, false},
+		{"a second value after whitespace", "{\"a\":1}\n{\"b\":2}", false},
+		{"trailing text", `{"a":1} x`, false},
+		{"a stray brace", `{"a":1}}`, false},
+		{"a scalar and text", `1 2`, false},
+		{"empty", ``, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if _, err := decodeGeneric([]byte(tt.in)); (err == nil) != tt.ok {
+				t.Errorf("err %v, want ok=%v", err, tt.ok)
+			}
+		})
+	}
+}
+
 func TestToGeneric(t *testing.T) {
 	t.Parallel()
 	exit := 1
