@@ -55,6 +55,8 @@ Locally, `task check` runs `check:shared`, `check:go`, `check:js`, `java:lint` a
 | `task ci:classify -- origin/main` | Prints the CI scope flags for committed changes between `origin/main` and `HEAD`; substitute the base ref as needed |
 | `task ci:classify:test` | Runs the CI change classifier's table tests (also run by `task workflows:test`) |
 | `task release:prepare` | Materializes the Release Please candidate locally for a signed commit (needs `FLDLINT_RELEASE_METADATA`); builds `tools/cmd/prepare-release-pr` and runs it under the pinned `release-please`; see [docs/releasing.md](docs/releasing.md). The release-config guard tests (`tools/internal/releasecheck`) run in `task workflows:test` |
+| `task verifiers:build` | Builds the Dependabot auto-merge verifiers (`tools/cmd/verify-pr-commits`, `tools/cmd/verify-action-pins`) into `tmp/bin`, reproducibly and offline; the `build-verifier` job runs it from the PR's base commit (see "Dependabot auto-merge") |
+| `task workflows:test` | The change classifier tests, the release-config guards and the Dependabot auto-merge guards (the verifiers' tests and the strict structure test of `dependabot-auto-merge.yml`); also run by `task check:shared` |
 | `task workflows:lint` | actionlint v1.7.12 (`go run`) and zizmor 1.33.1 (`uvx`, needs [uv](https://docs.astral.sh/uv/)) on `.github/workflows`; run by the `workflows` CI job, not part of `task check` |
 | `task lint` | `js:lint`, `go:lint` and `java:lint` |
 | `task test` | `js:test`, `go:test` and `java:test` |
@@ -89,7 +91,9 @@ contributors call `task ...`, never a script path. A new `.sh`, `.mjs`, `.cjs`
 or other loose program needs explicit owner approval, and when one is
 unavoidable it must still run only through a task and keep its tests. A program
 that is too large for a task is written in Go under `tools/` (standard library
-only) and reached through a task.
+only) and reached through a task. The one exception is the privileged job of
+`dependabot-auto-merge.yml`, which runs the verifier binaries it downloaded by
+path (below), so that it needs neither Task nor Go.
 
 ## Dependabot auto-merge
 
@@ -100,22 +104,61 @@ nothing for major bumps, for updates whose type cannot be determined, or for any
 non-Dependabot PR; those go to the owner.
 
 Before requesting auto-merge it checks that every commit on the PR is authored
-by Dependabot and has a verified signature (`task -t .github/Taskfile.verify.yml verify-commits`;
+by Dependabot and has a verified signature (`verify-pr-commits`;
 `dependabot/fetch-metadata` only looks at the first commit). For GitHub Actions
-bumps it also checks (`task -t .github/Taskfile.verify.yml verify-pins`) that each changed
+bumps it also checks (`verify-action-pins`) that each changed
 `uses: owner/repo@<sha> # vX.Y.Z` line pins the full commit SHA that the
 upstream tag points at. If a later run finds the PR ineligible or a check fails,
-the workflow disables auto-merge again. The privileged job runs both checks
-with `task -t .github/Taskfile.verify.yml verify-commits` and `... verify-pins`
-(inline `-t`, since that Taskfile holds only those two tasks), and checks out
-only that file and `.github/scripts` from the PR's base commit, never the PR
-head. Task comes from `arduino/setup-task`, pinned as in `ci.yml` and given no
-token, and the installed binary is checked against a recorded sha256 before any
-step that uses the token. `task workflows:test` runs both tasks against stdin
-fixtures and guards that structure. Any event on a Dependabot PR sent by
+the workflow disables auto-merge again. Any event on a Dependabot PR sent by
 someone other than Dependabot (a person or agent pushing a commit, or editing
-the PR) disarms auto-merge through a second job, so a human edit to a Dependabot
+the PR) disarms auto-merge through a third job, so a human edit to a Dependabot
 branch needs a normal manual merge.
+
+Both verifiers are Go programs in the `tools/` module (`tools/cmd/verify-pr-commits`
+and `tools/cmd/verify-action-pins`, logic and tests in `tools/internal/dependabot`;
+standard library only). They are built and run by two jobs, so the job that holds
+the write token never builds or installs anything:
+
+- `build-verifier` has `permissions: contents: read` and no secrets or token on
+  any of its steps. It checks out only `tools/` and the root `Taskfile.yml` from
+  the pull request's base commit (never the PR head, sparse checkout,
+  `persist-credentials: false`), installs Go (`actions/setup-go`, version from
+  `tools/go.mod`, no module cache) and Task (`arduino/setup-task`, both pinned as
+  in `ci.yml`), checks both against recorded hashes (below), runs
+  `task verifiers:build`, and publishes the sha256 of each binary as a job output
+  (`commits-sha256`, `pins-sha256`), a channel apart from the artifact that
+  carries the binaries (`actions/upload-artifact`, pinned as in `release-npm.yml`).
+- `auto-merge` (`needs: build-verifier`, `contents: write` and
+  `pull-requests: write`) downloads the artifact (`actions/download-artifact`,
+  same pin), recomputes the sha256 of each binary and compares it with the job
+  outputs before anything runs; a mismatch, a missing or malformed hash or a
+  build job that did not succeed fails the job closed (the `failure()` step then
+  disarms any earlier auto-merge). Only then does it run the binaries, by path,
+  from the stdin pipelines `gh api .../pulls/<n>/commits --paginate --slurp |
+  verify-pr-commits` and `gh pr diff <url> | verify-action-pins`, and finally
+  `gh pr merge --auto --squash --match-head-commit`. It installs neither Task nor
+  Go and checks nothing out. Running a downloaded binary by path is the single
+  owner-accepted exception to "workflows call `task` only".
+
+The verifiers print one `::error::` annotation per problem and exit 1; text from
+the PR or the API reaches those messages, so line breaks are escaped (`%0A`,
+`%0D`) and cannot start a second workflow command.
+
+`task workflows:test` runs the verifiers' tests and `tools/internal/automerge`,
+a strict whitelist guard for the workflow: a small reader accepts only the YAML
+shapes the file uses (no flow style, anchors, merge keys, tags, tabs), and the
+file, once comments are removed and the action SHAs, Task and Go versions and
+their recorded hashes are replaced by placeholders, must equal the expected text
+line for line. That pins the trigger, `permissions: {}`, `concurrency`, both
+jobs' headers, permissions and conditions, every step's name, keys, `if` and
+`run`, and the `disarm` job. It also checks that the hash comparison comes before
+the verifier steps and the merge step, that the build job mentions no token, that
+its permissions are exactly `contents: read`, and that the pins of `checkout`,
+`setup-go`, `setup-task`, `upload-artifact` and `download-artifact` equal the ones
+in `ci.yml` and `release-npm.yml` (Dependabot bumps them together), with the Task
+and Go versions tied to their recorded hashes and to `tools/go.mod`. Edit the
+expected text (`tools/internal/automerge/expected.go`) together with any
+deliberate change to the workflow.
 
 The workflow only requests the merge; it does not wait for anything itself. The
 repository ruleset is the gate: squash only, required checks, resolved review
@@ -132,24 +175,56 @@ requires the branch to be up to date, so the merged tree is the tree the PR
 checks tested; CodeQL also runs on a weekly schedule; and the next push to
 `main` runs everything.
 
-Accepted risk: `pull_request` runs the workflow from the PR's merge commit, so a
-Dependabot PR that bumps a `uses:` line inside `dependabot-auto-merge.yml` runs
-the bumped action in the privileged job before `verify-pins` checks it. What
-protects against that: the job runs only for Dependabot as event sender
-(matched by numeric id), `verify-commits` requires every commit to be a
-verified Dependabot commit, and the ruleset gates the merge. `arduino/setup-task`
-is now a third action Dependabot can bump inside that job (with
-`actions/checkout` and `dependabot/fetch-metadata`).
-`verify-pins` also cannot catch a compromised upstream tag: the bumped pin would
-match that tag.
+Accepted risks:
+
+- Toolchain integrity. The build job's output is trusted by the privileged job,
+  so a compromised toolchain would yield a malicious verifier. `arduino/setup-task`
+  downloads the Task binary at run time from a mutable release, so the job checks
+  the installed binary against a recorded sha256 before it builds anything.
+  `actions/setup-go` checks no hash of the toolchain it downloads: it reads a
+  version manifest from the mutable `main` branch of `actions/go-versions`,
+  downloads the release asset it names (falling back to go.dev) and extracts it.
+  The job therefore hashes the whole `GOROOT` tree (every file, sorted, with
+  `setup-go`'s own `setup.sh` left out) and compares it with a recorded value
+  before compiling, which equals the tree of go.dev's official archive. What stays
+  trusted: the `sha256sum`, `find` and shell of the runner image, the pinned
+  actions themselves, and the recorded hashes in the workflow. The build uses
+  `GOTOOLCHAIN=local`, no module downloads (the module has no dependencies) and
+  `-trimpath -buildvcs=false`, so it fetches nothing else.
+- Merge-ref workflow. `pull_request` runs the workflow file from the PR's merge
+  commit, so a Dependabot PR that edits `dependabot-auto-merge.yml` runs the
+  edited jobs before anything verifies it. What protects against that: the jobs
+  run only for Dependabot as event sender (matched by numeric id),
+  `verify-pr-commits` requires every commit to be a verified Dependabot commit,
+  the whitelist test (part of `task check:shared`) fails the PR's CI when the
+  workflow deviates from the expected text (a Dependabot bump of a pinned action
+  changes only its SHA), and the ruleset gates the merge. `arduino/setup-task`, `actions/setup-go`,
+  `actions/checkout`, `actions/upload-artifact`, `actions/download-artifact` and
+  `dependabot/fetch-metadata` are the actions Dependabot can bump in these jobs.
+- Compromised upstream tag. `verify-action-pins` cannot catch a compromised
+  upstream tag: the bumped pin would match that tag.
 
 Bumping Task in `dependabot-auto-merge.yml`: change `version:` of the setup-task
-step and the sha256 in the "Verify the Task binary" step together. Download
-`task_linux_amd64.tar.gz` and `task_checksums.txt` from the release, check the
-tarball's sha256 against `task_checksums.txt`, extract it, and put the sha256 of
-the extracted `task` binary (`sha256sum task`) in the step, with the version in
-the comment beside it. The other workflows install Task for jobs without write
-permissions and do not need the check.
+step and the sha256 in the "Verify the Task binary" step together (the comment
+there names the version; the test ties it to `version:` and to `ci.yml`).
+Download `task_linux_amd64.tar.gz` and `task_checksums.txt` from the release,
+check the tarball's sha256 against `task_checksums.txt`, extract it, and put the
+sha256 of the extracted `task` binary (`sha256sum task`) in the step. The other
+workflows install Task for jobs without write permissions and do not need the
+check.
+
+Bumping Go (the `go` directive of `tools/go.mod`): change the version and the
+tree hash in the "Verify the Go toolchain" step together (the comment names the
+version; the test ties it to `tools/go.mod`). Download
+`go<version>.linux-amd64.tar.gz` from go.dev, check its sha256 against the one go.dev
+publishes, extract it and compute the value the step computes:
+
+```sh
+cd go && find . -type f ! -path ./setup.sh -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum
+```
+
+`actions/go-versions` re-packs the same tree (plus a `setup.sh` at its root), so
+the value is the same.
 
 ## Dependencies
 

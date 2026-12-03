@@ -346,6 +346,16 @@ tasks:
         go build -C tools -o "$bin/e2e" ./cmd/e2e
         "$bin/e2e" {{.RUNNER_ARGS}}
 
+  verifiers:build:
+    desc: Build the Dependabot auto-merge verifiers (tools/cmd/verify-pr-commits and verify-action-pins) into tmp/bin, reproducibly and offline (no dependencies, no toolchain download). The build-verifier job of dependabot-auto-merge.yml runs this from the pull request's base commit
+    env:
+      CGO_ENABLED: "0"
+      GOTOOLCHAIN: local
+      GOFLAGS: -mod=readonly
+    cmds:
+      - go build -C tools -trimpath -buildvcs=false -o ../tmp/bin/verify-pr-commits ./cmd/verify-pr-commits
+      - go build -C tools -trimpath -buildvcs=false -o ../tmp/bin/verify-action-pins ./cmd/verify-action-pins
+
   corpus:build:
     internal: true
     run: once
@@ -665,7 +675,7 @@ tasks:
               go/*) go=true ;;
               # The scenario runner decides what the e2e job proves, so it runs all of them.
               tools/cmd/e2e/* | tools/internal/e2erun/*) go=true js=true java=true ;;
-              # Repository tooling (separate Go module); workflows:test also runs its release guards.
+              # Repository tooling (separate Go module); workflows:test also runs its release and Dependabot guards.
               tools/*) go=true ;;
               js/*) js=true ;;
               java/*) java=true ;;
@@ -841,11 +851,10 @@ tasks:
         echo "ok   invalid base ref fails without output"
 
   workflows:test:
-    desc: CI change classifier tests, release-pipeline guards (the Go release-config tests in tools/ for heredoc syntax and ESLint, config shape and Release Please versions) and the Dependabot verifiers (programs, the verify Taskfile and the workflow's privileged job structure)
+    desc: CI change classifier tests, release-pipeline guards (the Go release-config tests in tools/ for heredoc syntax and ESLint, config shape and Release Please versions) and the Dependabot auto-merge guards (the verifiers, and the strict structure test of dependabot-auto-merge.yml)
     cmds:
       - task: ci:classify:test
-      - cd tools && go test -count=1 ./internal/releasecheck/
-      - node --test .github/scripts/verify-action-pins.test.mjs .github/scripts/verify-pr-commits.test.mjs .github/scripts/verify-tasks.test.mjs
+      - cd tools && go test -count=1 ./internal/releasecheck/ ./internal/dependabot/ ./internal/automerge/
 
   release:prepare:
     desc: Materialize the Release Please candidate for the current branch into the clean release worktree (reads GitHub, writes local files only; never releases). Needs FLDLINT_RELEASE_METADATA, a directory outside the worktree; see docs/releasing.md
