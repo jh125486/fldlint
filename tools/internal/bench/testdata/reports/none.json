@@ -1,0 +1,13 @@
+{
+  "schema": 2,
+  "meta": {
+    "parts": {
+      "go": "not run",
+      "js": "not run",
+      "java": "not run"
+    },
+    "environments": {}
+  },
+  "results": [],
+  "guards": []
+}

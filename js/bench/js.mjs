@@ -216,6 +216,6 @@ try {
 
 // The codemod prints its skip reports to stdout, so the results go to a file.
 const out = process.argv[2];
-if (!out) throw new Error("usage: node scripts/bench/js.mjs <out.json>");
+if (!out) throw new Error("usage: node js/bench/js.mjs <out.json>");
 mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, JSON.stringify(results, null, 2) + "\n");

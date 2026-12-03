@@ -1,0 +1,36 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/jh125486/fldlint/go/conformance
+cpu: Apple M5 Pro
+BenchmarkDetectSite/static-key-18         	       1	     25792 ns/op	    4776 B/op	      51 allocs/op
+BenchmarkDetectSite/dynamic-key-18        	       1	     27875 ns/op	    4760 B/op	      49 allocs/op
+BenchmarkDetectSite/method-expression-18  	       1	     25833 ns/op	    3976 B/op	      38 allocs/op
+BenchmarkDetectSite/ctx-method-18         	       1	     26584 ns/op	    4104 B/op	      40 allocs/op
+BenchmarkDetectSite/parenthesized-key-18  	       1	     23000 ns/op	    4776 B/op	      51 allocs/op
+BenchmarkPlan/static-key-18               	       1	      4875 ns/op	    1368 B/op	      12 allocs/op
+BenchmarkPlan/dynamic-key-18              	       1	       583.0 ns/op	       0 B/op	       0 allocs/op
+BenchmarkPlan/method-expression-18        	       1	       833.0 ns/op	       0 B/op	       0 allocs/op
+BenchmarkPlan/ctx-method-18               	       1	      5000 ns/op	    1368 B/op	      12 allocs/op
+BenchmarkPlan/parenthesized-key-18        	       1	      4875 ns/op	    1368 B/op	      12 allocs/op
+BenchmarkAnalyzerPackage/calls=1-18       	       1	     59667 ns/op	         1.000 calls	     59667 ns/call	   16216 B/op	     146 allocs/op
+BenchmarkAnalyzerPackage/calls=10-18      	       1	    114417 ns/op	        10.00 calls	     11442 ns/call	   73904 B/op	     384 allocs/op
+BenchmarkAnalyzerPackage/calls=100-18     	       1	    305959 ns/op	       100.0 calls	      3060 ns/call	  495624 B/op	    2361 allocs/op
+BenchmarkAnalyzerPackage/calls=1000-18    	       1	   3179542 ns/op	      1000 calls	      3180 ns/call	 6189096 B/op	   23133 allocs/op
+BenchmarkAnalyzerPackage/funcs=1-18       	       1	     51083 ns/op	         1.000 calls	     51083 ns/call	   16216 B/op	     146 allocs/op
+BenchmarkAnalyzerPackage/funcs=10-18      	       1	    102375 ns/op	        10.00 calls	     10238 ns/call	   95224 B/op	     427 allocs/op
+BenchmarkAnalyzerPackage/funcs=100-18     	       1	    523667 ns/op	       100.0 calls	      5237 ns/call	  964544 B/op	    2696 allocs/op
+BenchmarkAnalyzerPackage/funcs=1000-18    	       1	   6382250 ns/op	      1000 calls	      6382 ns/call	 9685584 B/op	   26211 allocs/op
+PASS
+ok  	github.com/jh125486/fldlint/go/conformance	1.501s
+goos: darwin
+goarch: arm64
+pkg: github.com/jh125486/fldlint/go/internal/sarif
+cpu: Apple M5 Pro
+BenchmarkConvert/files=100-18         	       1	   3354542 ns/op	   5.28 MB/s	       100.0 diags	     33545 ns/diag	 1363800 B/op	   11979 allocs/op
+BenchmarkConvert/files=1000-18        	       1	  21634417 ns/op	   8.23 MB/s	      1000 diags	     21634 ns/diag	20444280 B/op	  120792 allocs/op
+BenchmarkConvert/files=10000-18       	       1	 188303208 ns/op	   9.55 MB/s	     10000 diags	     18830 ns/diag	207157264 B/op	 1206772 allocs/op
+BenchmarkConvert/onefile=100-18       	       1	   1735417 ns/op	  10.33 MB/s	       100.0 diags	     17354 ns/diag	 1237528 B/op	   11977 allocs/op
+BenchmarkConvert/onefile=1000-18      	       1	  18497084 ns/op	   9.78 MB/s	      1000 diags	     18497 ns/diag	20659752 B/op	  120245 allocs/op
+BenchmarkConvert/onefile=10000-18     	       1	 186558875 ns/op	   9.75 MB/s	     10000 diags	     18656 ns/diag	208986288 B/op	 1200613 allocs/op
+PASS
+ok  	github.com/jh125486/fldlint/go/internal/sarif	1.040s

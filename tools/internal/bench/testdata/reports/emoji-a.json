@@ -1,0 +1,21 @@
+{
+  "schema": 2,
+  "results": [
+    {
+      "name": "a-plain",
+      "ns_per_op": 1500
+    },
+    {
+      "name": "b-😀 smile",
+      "ns_per_op": 2000
+    },
+    {
+      "name": "c-café",
+      "ns_per_op": 3000
+    },
+    {
+      "name": "d-日本",
+      "ns_per_op": 40
+    }
+  ]
+}

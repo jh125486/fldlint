@@ -18,7 +18,7 @@ export default tseslint.config(
     extends: [tseslint.configs.disableTypeChecked],
     languageOptions: {
       // Plain Node scripts; declared by hand to avoid the extra `globals` dependency.
-      globals: { console: "readonly", process: "readonly", URL: "readonly" },
+      globals: { console: "readonly", process: "readonly", URL: "readonly", Buffer: "readonly", performance: "readonly" },
     },
   },
 );

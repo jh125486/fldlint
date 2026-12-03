@@ -429,77 +429,62 @@ tasks:
       - task: bench:go
       - task: bench:js
       - task: bench:java
-      - node scripts/bench/run.mjs report
+      - task: bench:report
+
+  bench:tool:
+    desc: Internal, build and run the benchmark tool (tools/cmd/bench) from the repository root with the subcommand in ARGS
+    internal: true
+    cmds:
+      - |
+        set -eu
+        # The tool runs from the repository root, so build it outside the tree first.
+        bin=$(mktemp -d)
+        trap 'rm -rf "$bin"' EXIT
+        go build -C tools -o "$bin/bench" ./cmd/bench
+        "$bin/bench" {{.ARGS}}
 
   bench:go:
     desc: Go benchmarks (detect.Site, planner, whole-package analyzer at 1 to 1000 calls, SARIF conversion) with -benchmem, plus the linear-scaling guards; writes tmp/bench/go.json. BENCHTIME=200x shortens it
     cmds:
-      - node scripts/bench/run.mjs go
+      - task: bench:tool
+        vars: { ARGS: go }
 
   bench:js:
-    desc: JS benchmarks (core analyze/rewrite, ESLint with the whole plugin on 1000 generated files, the codemod); writes tmp/bench/js.json
+    desc: JS benchmarks (core analyze/rewrite, ESLint with the whole plugin on 1000 generated files, the codemod; the workload is js/bench/js.mjs); writes tmp/bench/js.json
     deps: [js:install]
     cmds:
       - cd js && npm run build --silent
-      - node scripts/bench/run.mjs js
+      - task: bench:tool
+        vars: { ARGS: js }
 
   bench:java:
     desc: Java harness (planner, binding proof, recipe run) and rewrite:dryRun on java/smoke; writes tmp/bench/java.json (FLDLINT_SKIP_JAVA=1 skips)
     cmds:
-      - node scripts/bench/run.mjs java
+      - task: bench:tool
+        vars: { ARGS: java }
 
   bench:report:
-    desc: Merge the per-language results already in tmp/bench into tmp/bench/report.json
+    desc: Merge the per-language results already in tmp/bench into tmp/bench/report.json (BENCH_STRICT=1 fails when a scaling guard is red)
     cmds:
-      - node scripts/bench/run.mjs report
+      - task: bench:tool
+        vars: { ARGS: report }
 
   bench:compare:
     desc: Compare two reports, 'task bench:compare -- before.json after.json' (after/before above 1 is slower)
     cmds:
-      - node scripts/bench/compare.mjs {{.CLI_ARGS}}
+      - task: bench:tool
+        vars: { ARGS: "compare {{.CLI_ARGS}}" }
 
   bench:budget:
     desc: Compare a bench report (REPORT, default tmp/bench/report.json) with the budgets in scripts/bench/budgets.json (BENCH_TOLERANCE overrides the file's factor) and print a Markdown summary, also to $GITHUB_STEP_SUMMARY. Informational, it never fails on a slow result, so it can never gate a PR
     cmds:
-      - |
-        set -u
-        command -v jq >/dev/null || { echo "bench:budget needs jq" >&2; exit 1; }
-        report="${REPORT:-tmp/bench/report.json}"
-        budgets=scripts/bench/budgets.json
-        if [ ! -f "$report" ]; then echo "bench:budget: $report not found (run task bench first)" >&2; exit 1; fi
-        out=tmp/bench/budget-summary.md
-        mkdir -p tmp/bench
-        jq -r --slurpfile b "$budgets" --arg tol "${BENCH_TOLERANCE:-}" '
-          def ms: if . >= 1e9 then "\(. / 1e9 * 100 | round / 100) s" elif . >= 1e6 then "\(. / 1e6 * 100 | round / 100) ms" elif . >= 1e3 then "\(. / 1e3 * 100 | round / 100) us" else "\(. | round) ns" end;
-          ($b[0]) as $cfg
-          | (if $tol == "" then $cfg.tolerance else ($tol | tonumber) end) as $t
-          | (reduce .results[] as $r ({}; .[$r.name] = $r.ns_per_op)) as $m
-          | [ $cfg.budgets | to_entries[]
-              | .key as $n | .value as $bud | $m[$n] as $got
-              | { n: $n, bud: $bud, got: $got,
-                  status: (if $got == null then "not measured"
-                           elif $got > $bud * $t then "OVER"
-                           elif $got > $bud then "above budget, within tolerance"
-                           else "ok" end) } ] as $rows
-          | "### Benchmark budgets (tolerance \($t)x; informational, never a gate)",
-            "",
-            "Measured on \(.meta.environments // {} | to_entries | map("\(.key): \(.value.machine.cpu // "?")") | join("; ")).",
-            "Budgets were set at about 2x the p50 measured on a different machine, so a shared runner can legitimately read slower.",
-            "",
-            "| Benchmark | Measured | Budget | Limit | Status |",
-            "|-----------|---------:|-------:|------:|--------|",
-            ($rows[] | "| `\(.n)` | \(if .got == null then "-" else (.got | ms) end) | \(.bud | ms) | \(.bud * $t | ms) | \(.status) |"),
-            "",
-            "\([$rows[] | select(.status == "OVER")] | length) over the limit, \([$rows[] | select(.status == "not measured")] | length) not measured, of \($rows | length) budgets.",
-            ((.guards // [] | map(select(.ok == false))) as $g | if ($g | length) > 0 then "", "Scaling guards red: \($g | map(.name) | join(", "))" else empty end)
-        ' "$report" > "$out" || { echo "bench:budget: jq failed on $report" >&2; exit 1; }
-        cat "$out"
-        if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then cat "$out" >> "$GITHUB_STEP_SUMMARY"; fi
+      - task: bench:tool
+        vars: { ARGS: budget }
 
   bench:test:
-    desc: Unit tests of the benchmark report helpers (node:test, offline)
+    desc: Unit tests of the benchmark tool (tools/internal/bench; offline, with the race detector)
     cmds:
-      - node --test scripts/bench/*.test.mjs
+      - cd tools && go test -race -count=1 ./internal/bench/...
 
   conformance:js:
     desc: Report mode, JS fixture conformance (core, eslint-plugin, codemod; vitest tap-flat), one run per package, as 'result js <case> <pass|fail|skip>' lines in tmp/conformance/js.txt and 'status <package> <exit code> <result lines>' lines in js.status. Never fails itself, conformance:check does

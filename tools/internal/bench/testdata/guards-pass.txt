@@ -1,0 +1,24 @@
+=== RUN   TestAnalyzerScaling
+=== PAUSE TestAnalyzerScaling
+=== CONT  TestAnalyzerScaling
+=== RUN   TestAnalyzerScaling/one_function
+    bench_test.go:257: scaling TestAnalyzerScaling/one_function: factor=1.01 limit=3 per-call-100=2.878µs per-call-1000=2.921µs
+=== RUN   TestAnalyzerScaling/function_per_call
+    bench_test.go:257: scaling TestAnalyzerScaling/function_per_call: factor=1.39 limit=3 per-call-100=4.145µs per-call-1000=5.758µs
+--- PASS: TestAnalyzerScaling (0.58s)
+    --- PASS: TestAnalyzerScaling/one_function (0.52s)
+    --- PASS: TestAnalyzerScaling/function_per_call (0.06s)
+PASS
+ok  	github.com/jh125486/fldlint/go/conformance	0.716s
+=== RUN   TestConvertScaling
+=== PAUSE TestConvertScaling
+=== CONT  TestConvertScaling
+=== RUN   TestConvertScaling/files
+    bench_test.go:128: scaling TestConvertScaling/files: factor=1.00 limit=3 per-diag-1000=18.128µs per-diag-10000=18.104µs
+=== RUN   TestConvertScaling/onefile
+    bench_test.go:128: scaling TestConvertScaling/onefile: factor=1.05 limit=3 per-diag-1000=17.331µs per-diag-10000=18.252µs
+--- PASS: TestConvertScaling (2.44s)
+    --- PASS: TestConvertScaling/files (1.23s)
+    --- PASS: TestConvertScaling/onefile (1.22s)
+PASS
+ok  	github.com/jh125486/fldlint/go/internal/sarif	2.559s
