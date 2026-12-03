@@ -45,6 +45,29 @@ func TestLoadBudgets(t *testing.T) {
 	}
 }
 
+func TestLoadBudgets_repoFile(t *testing.T) {
+	t.Parallel()
+	// The real file (the testdata copy stands in elsewhere), found from this
+	// package directory, tools/internal/bench.
+	cfg, err := bench.LoadBudgets("../../../" + bench.BudgetsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tol, _ := cfg.Get("tolerance"); tol == nil || tol.(float64) < 1 {
+		t.Errorf("tolerance = %v, want a number of at least 1", tol)
+	}
+	v, _ := cfg.Get("budgets")
+	budgets, ok := v.(*bench.Obj)
+	if !ok || budgets.Len() == 0 {
+		t.Fatalf("budgets = %v, want a non-empty object", v)
+	}
+	for _, name := range budgets.Keys() {
+		if b, _ := budgets.Get(name); b == nil || b.(float64) <= 0 {
+			t.Errorf("budget %q = %v, want a positive number", name, b)
+		}
+	}
+}
+
 func TestBudgetSummary(t *testing.T) {
 	t.Parallel()
 	cfg, err := bench.LoadBudgets("testdata/budgets.json")

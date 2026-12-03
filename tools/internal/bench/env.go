@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // ExecCommand is the production Exec: it runs the command in Dir with Env added
@@ -16,6 +17,9 @@ import (
 func ExecCommand(ctx context.Context, c Cmd) Output {
 	cmd := exec.CommandContext(ctx, c.Name, c.Args...) //nolint:gosec // G204: the commands are fixed by the runner
 	cmd.Dir = c.Dir
+	// After the context is cancelled and the child killed, do not wait forever for
+	// a grandchild (Maven's JVM, a test binary) that still holds the output pipes.
+	cmd.WaitDelay = 5 * time.Second
 	cmd.Env = append(os.Environ(), c.Env...)
 	var stdout, stderr bytes.Buffer
 	if c.PassStderr != nil {

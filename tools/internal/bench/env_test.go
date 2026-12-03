@@ -2,8 +2,10 @@ package bench_test
 
 import (
 	"bytes"
+	"context"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/jh125486/fldlint/tools/internal/bench"
 )
@@ -45,6 +47,19 @@ func TestExecCommand(t *testing.T) {
 				t.Errorf("PassStderr got %q, want %q", passed.String(), tt.wantStderr)
 			}
 		})
+	}
+}
+
+func TestExecCommand_cancel(t *testing.T) {
+	t.Parallel()
+	// A grandchild that outlives the killed child and holds the output pipes must
+	// not keep ExecCommand blocked past WaitDelay.
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	bench.ExecCommand(ctx, bench.Cmd{Name: "sh", Args: []string{"-c", "sleep 60 & wait"}})
+	if d := time.Since(start); d > 30*time.Second {
+		t.Errorf("ExecCommand took %v after cancellation", d)
 	}
 }
 
