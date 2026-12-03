@@ -328,28 +328,45 @@ tasks:
         (cd java && ./mvnw -B -q -DskipTests install)
         node e2e/run.mjs java --update
 
+  corpus:build:
+    internal: true
+    run: once
+    desc: Build the corpus runner (tools/cmd/corpus) into tmp/bin/corpus. Skipped when the binary is newer than its sources, so the weekly workflow compiles it once, before any third-party code runs, and never again after
+    method: timestamp
+    sources:
+      - tools/go.mod
+      - tools/cmd/corpus/*.go
+      - tools/internal/corpus/*.go
+    generates:
+      - tmp/bin/corpus
+    cmds:
+      - go build -C tools -o ../tmp/bin/corpus ./cmd/corpus
+
   corpus:
     desc: Real-repo corpus (spec/corpus.json; needs network, git, Go, Node, JDK 21), read-only dry runs, fixes applied in temp copies only, then compare with spec/corpus-snapshot.json. Not part of 'task check'. Extra args go to the runner, e.g. 'task corpus -- --only hello-go'
-    deps: [js:install]
+    deps: [js:install, corpus:build]
     cmds:
-      - node scripts/corpus/run.mjs run --out tmp/corpus/result.json {{.CLI_ARGS}}
-      - node scripts/corpus/run.mjs compare tmp/corpus/result.json
+      - tmp/bin/corpus run --out tmp/corpus/result.json {{.CLI_ARGS}}
+      - tmp/bin/corpus compare tmp/corpus/result.json
 
   corpus:run:
     desc: Run the corpus and write tmp/corpus/result.json without comparing (the weekly workflow's run step; extra args after --)
+    deps: [corpus:build]
     cmds:
-      - node scripts/corpus/run.mjs run --out tmp/corpus/result.json {{.CLI_ARGS}}
+      - tmp/bin/corpus run --out tmp/corpus/result.json {{.CLI_ARGS}}
 
   corpus:summary:
     desc: Print the markdown summary of tmp/corpus/result.json against the snapshot; silent so stdout is only the summary ('task corpus:summary >> "$GITHUB_STEP_SUMMARY"')
     silent: true
+    deps: [corpus:build]
     cmds:
-      - node scripts/corpus/run.mjs summary tmp/corpus/result.json
+      - tmp/bin/corpus summary tmp/corpus/result.json
 
   corpus:compare:
     desc: Compare tmp/corpus/result.json with spec/corpus-snapshot.json; exits non-zero on a regression
+    deps: [corpus:build]
     cmds:
-      - node scripts/corpus/run.mjs compare tmp/corpus/result.json
+      - tmp/bin/corpus compare tmp/corpus/result.json
 
   corpus:ci:
     deps: [js:install]
@@ -365,45 +382,48 @@ tasks:
 
   corpus:js:
     desc: Corpus, JS repos only (extra args after --, e.g. --only hello-node-server)
-    deps: [js:install]
+    deps: [js:install, corpus:build]
     cmds:
-      - node scripts/corpus/run.mjs run --lang js --out tmp/corpus/result.json {{.CLI_ARGS}}
-      - node scripts/corpus/run.mjs compare tmp/corpus/result.json
+      - tmp/bin/corpus run --lang js --out tmp/corpus/result.json {{.CLI_ARGS}}
+      - tmp/bin/corpus compare tmp/corpus/result.json
 
   corpus:go:
     desc: Corpus, Go repos only, including weaviate (about 1 GB); narrow with 'task corpus:go -- --only hello-go,ld-sample-app-go'
+    deps: [corpus:build]
     cmds:
-      - node scripts/corpus/run.mjs run --lang go --out tmp/corpus/result.json {{.CLI_ARGS}}
-      - node scripts/corpus/run.mjs compare tmp/corpus/result.json
+      - tmp/bin/corpus run --lang go --out tmp/corpus/result.json {{.CLI_ARGS}}
+      - tmp/bin/corpus compare tmp/corpus/result.json
 
   corpus:java:
     desc: Corpus, Java repos only (JDK 21; extra args after --, e.g. --only ld-sample-app-java)
+    deps: [corpus:build]
     cmds:
-      - node scripts/corpus/run.mjs run --lang java --out tmp/corpus/result.json {{.CLI_ARGS}}
-      - node scripts/corpus/run.mjs compare tmp/corpus/result.json
+      - tmp/bin/corpus run --lang java --out tmp/corpus/result.json {{.CLI_ARGS}}
+      - tmp/bin/corpus compare tmp/corpus/result.json
 
   corpus:test:
-    desc: Unit tests of the corpus pass/fail logic and child-environment allowlist (node:test, offline)
+    desc: Unit tests of the corpus pass/fail logic, child-environment allowlist and process handling (Go, offline; tools:test runs them too, with the race detector)
     cmds:
-      - node --test scripts/corpus/*.test.mjs
+      - cd tools && go test -count=1 ./internal/corpus/
 
   corpus:selftest:
     desc: Run the corpus apply-fix-then-build path on local fixture projects (Go offline with SDK stubs, JS via npm, Java via Maven; needs network or warm caches, about 40s). Not part of 'task check' except the offline Go case (corpus:selftest:go)
-    deps: [js:install]
+    deps: [js:install, corpus:build]
     cmds:
-      - node scripts/corpus/run.mjs selftest
+      - tmp/bin/corpus selftest
 
   corpus:selftest:go:
     desc: Corpus self-test, Go case only (offline, about 2s); part of check:go
+    deps: [corpus:build]
     cmds:
-      - node scripts/corpus/run.mjs selftest --lang go
+      - tmp/bin/corpus selftest --lang go
 
   corpus:update:
     desc: Re-run the whole corpus and rewrite spec/corpus-snapshot.json (review the diff; a rewrite-count rise needs a fixture)
-    deps: [js:install]
+    deps: [js:install, corpus:build]
     cmds:
-      - node scripts/corpus/run.mjs run --out tmp/corpus/result.json
-      - node scripts/corpus/run.mjs snapshot tmp/corpus/result.json
+      - tmp/bin/corpus run --out tmp/corpus/result.json
+      - tmp/bin/corpus snapshot tmp/corpus/result.json
 
   bench:
     desc: All benchmarks (Go, JS, Java; Java skips without a JDK or with FLDLINT_SKIP_JAVA=1), one report in tmp/bench/report.json. Never a PR gate and not part of 'task check'; takes several minutes

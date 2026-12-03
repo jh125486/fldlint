@@ -11,7 +11,7 @@ on SIGINT and SIGTERM).
 task corpus            # all repos, compare with spec/corpus-snapshot.json
 task corpus:js         # or corpus:go, corpus:java
 task corpus -- --only hello-go,ld-sample-app-go   # a subset (also after corpus:go etc.)
-task corpus:test       # unit tests of the pass/fail logic and the env allowlist (offline)
+task corpus:test       # unit tests of the pass/fail logic, the env allowlist and process handling (offline)
 task corpus:selftest   # apply-fix-then-build on local fixtures (see below)
 task corpus:ci         # run, summary, compare as the weekly workflow does (also corpus:run, corpus:summary, corpus:compare)
 task corpus:update     # re-run everything and rewrite spec/corpus-snapshot.json
@@ -20,11 +20,18 @@ task corpus:update     # re-run everything and rewrite spec/corpus-snapshot.json
 `task corpus:go` includes `weaviate`, a roughly 1 GB repository; use
 `task corpus:go -- --only hello-go,ld-sample-app-go` for a quick run.
 
-Needs network, `git`, Node (built-ins only; the corpus is JSON, and `npm ci` in
-`js/` is needed only to build the ESLint plugin for the JS repos), the Go
-toolchain on `PATH` (run with `GOTOOLCHAIN=local`, so a repo that needs a newer
-Go than the installed one fails its build instead of downloading a toolchain)
-and JDK 21 for Java. Results go to `tmp/corpus/result.json`, rewritten after
+The runner is a Go program (`tools/cmd/corpus`, logic in
+`tools/internal/corpus`, standard library only) in the repository's `tools/`
+module, like the other repository tooling. Every corpus task builds it first
+into `tmp/bin/corpus` (task `corpus:build`, skipped while the binary is newer
+than its sources, so the weekly workflow compiles it once, before any
+third-party code runs); nothing calls the binary except the Taskfile.
+
+Needs network, `git`, the Go toolchain on `PATH` (third-party steps run with
+`GOTOOLCHAIN=local`, so a repo that needs a newer Go than the installed one
+fails its build instead of downloading a toolchain), Node for the JS repos
+(`npm ci` in `js/` builds the ESLint plugin; the runner resolves
+`@typescript-eslint/parser` through `node`) and JDK 21 for Java. Results go to `tmp/corpus/result.json`, rewritten after
 every repo; a post-fix build failure also leaves `tmp/corpus/<repo>.fix.patch`.
 Set `RUNNER_TEMP` to choose the temp root and `CORPUS_KEEP_PATCHES=1` to keep
 every fix patch.
@@ -68,8 +75,9 @@ only; zero rewrites is normal for most of the corpus.
 
 ## Pass / fail
 
-`run.mjs compare` (logic in `compare.mjs`, run by `task corpus`
-and the weekly workflow as `task corpus:compare`; unit-tested in `compare.test.mjs`) **fails** when:
+`corpus compare` (logic in `Compare` in `tools/internal/corpus/compare.go`, run by
+`task corpus` and the weekly workflow as `task corpus:compare`; unit-tested in
+`compare_test.go`) **fails** when:
 
 1. **A rewrite count rises.** For any repo and rule, `rewrites[rule]` is
    greater than in the committed snapshot, or a repo missing from the snapshot
@@ -105,7 +113,7 @@ counts, a changed pinned SHA, files that failed to parse.
 
 No corpus repo produces a rewrite (none has an OpenFeature client in scope), so
 the apply-fix-then-build path is exercised separately by
-`task corpus:selftest` (`run.mjs selftest`), through the same analyzer
+`task corpus:selftest` (`corpus selftest`), through the same analyzer
 functions as the corpus. Each case is a throwaway repo copied from this
 checkout, and must report rewrites > 0, change files, and build both before and
 after the fix:
@@ -150,7 +158,8 @@ with lifecycle scripts off. What limits the damage:
   dependency caches restored or saved (nothing a third-party build writes can
   be reused by another workflow). Artifacts are only `result.json` and fix
   patches.
-- **An allowlisted child environment** (`childEnv` in `run.mjs`): `PATH`,
+- **An allowlisted child environment** (`ChildEnv` in `tools/internal/corpus/env.go`; a child's environment is always
+built from the allowlist and set explicitly, never inherited): `PATH`,
   `HOME`, locale, temp dirs, `JAVA_HOME`, `GOROOT`/`GOPATH`, proxy and CA
   variables. `GH_TOKEN`, `AWS_*`, `SSH_AUTH_SOCK`, npm tokens and the rest never
   reach a child, including this checkout's own trusted builds.
@@ -172,6 +181,8 @@ with lifecycle scripts off. What limits the damage:
 - **Validated inputs.** Names, URLs and SHAs come only from `spec/corpus.json`
   and are validated (name `[a-z0-9-]`, `https://github.com/<owner>/<repo>`,
   40-hex SHA, bounded timeout and depth, string types). Every child process is
-  spawned with an argument array, never through a shell, and no string read from
-  a cloned repo is interpolated into a command line. Result files are read only
+  spawned with an argument array, never through a shell, in its own process
+  group (killed as a whole at the deadline and on SIGINT or SIGTERM, with the
+  temp dirs removed), and no string read from a cloned repo is interpolated
+  into a command line. Result files are read only
   if they are regular files (no symlinks).
