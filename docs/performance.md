@@ -97,7 +97,7 @@ task bench:compare -- /somewhere/before.json tmp/bench/report.json
 ```
 
 `bench:compare` prints before, after and after/before (above 1 is slower) for
-every result both reports have. It is informational and never fails. For Go,
+every result both reports have, sorted by name (ASCII names sort as in a locale-aware comparison; names with other characters sort by code point after the ASCII ones). It is informational and never fails. For Go,
 `benchstat` would add significance tests, but it is not an approved tool; the
 raw `go test -bench` output (`cd go && go test -run='^$' -bench=. -benchmem -count=10 ./conformance ./internal/sarif`) is
 `benchstat`-compatible if you have it installed yourself. Only compare runs from

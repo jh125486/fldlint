@@ -5,7 +5,6 @@ import (
 	"io"
 	"slices"
 	"strings"
-	"unicode"
 	"unicode/utf16"
 )
 
@@ -141,41 +140,20 @@ func padStart(s string, n int) string {
 // letters with the two cases sharing one primary weight.
 const collationOrder = " _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$0123456789abcdefghijklmnopqrstuvwxyz"
 
-// latin1Base maps the Latin-1 letters with diacritics (U+00C0 to U+00FF) to
-// their base letter; 0 where the code point is not a letter.
-const latin1Base = "AAAAAA\x00CEEEEIIII" + "DNOOOOO\x00OUUUUY\x00\x00" + "aaaaaa\x00ceeeeiiii" + "dnooooo\x00ouuuuy\x00y"
-
-// fold returns the base letter of r and whether r carried a diacritic.
-func fold(r rune) (rune, bool) {
-	if r >= 0xC0 && r <= 0xFF {
-		if b := latin1Base[r-0xC0]; b != 0 {
-			return rune(b), true
-		}
-	}
-	return r, false
-}
-
-// primary is the weight of r at the first collation level: case and diacritics
-// do not count. Other symbols sort between the punctuation and the digits and
-// anything else after the letters.
 func primary(r rune) int {
-	r, _ = fold(r)
 	if r >= 'A' && r <= 'Z' {
 		r += 'a' - 'A'
 	}
 	if i := strings.IndexRune(collationOrder, r); i >= 0 {
-		return 2 * i
+		return i
 	}
-	if r > 0x7f && (unicode.IsSymbol(r) || unicode.IsPunct(r)) {
-		return 2*strings.IndexRune(collationOrder, '0') - 1
-	}
-	return 2000 + int(r)
+	return 1000 + int(r)
 }
 
-// localeCompare orders names like localeCompare does for the names benchmarks
-// have: by primary weight, then unaccented before accented, then lower case
-// before upper case. Characters outside ASCII and Latin-1 sort by code point
-// after the letters.
+// localeCompare orders names like localeCompare does for the ASCII names
+// benchmarks have: by primary weight first, then lower case before upper case.
+// Names with other characters fall back to code point order after the ASCII,
+// which can differ from the ICU order localeCompare uses.
 func localeCompare(a, b string) int {
 	ra, rb := []rune(a), []rune(b)
 	for i := 0; i < len(ra) && i < len(rb); i++ {
@@ -185,16 +163,6 @@ func localeCompare(a, b string) int {
 	}
 	if len(ra) != len(rb) {
 		return len(ra) - len(rb)
-	}
-	for i := range ra {
-		_, aa := fold(ra[i])
-		_, ab := fold(rb[i])
-		if aa != ab {
-			if aa {
-				return 1
-			}
-			return -1
-		}
 	}
 	for i := range ra {
 		if ra[i] != rb[i] {

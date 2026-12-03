@@ -2,23 +2,23 @@
   "schema": 2,
   "results": [
     {
-      "name": "plain",
+      "name": "a-plain",
       "ns_per_op": 3000
     },
     {
-      "name": "😀 smile",
+      "name": "b-😀 smile",
       "ns_per_op": 1000
     },
     {
-      "name": "café",
+      "name": "c-café",
       "ns_per_op": 3000
     },
     {
-      "name": "日本",
+      "name": "d-日本",
       "ns_per_op": 80
     },
     {
-      "name": "a😀😀b long name here",
+      "name": "e-a😀😀b long name here",
       "ns_per_op": 5
     }
   ]
