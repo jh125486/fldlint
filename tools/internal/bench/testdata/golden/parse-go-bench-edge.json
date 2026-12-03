@@ -87,5 +87,54 @@
     "iterations": 1,
     "metrics": {},
     "ns_per_op": 5
+  },
+  {
+    "lang": "go",
+    "name": "example.com/other/Special/Infinity",
+    "iterations": 5,
+    "metrics": {},
+    "ns_per_op": null,
+    "bytes_per_op": 10
+  },
+  {
+    "lang": "go",
+    "name": "example.com/other/Special/neg-Infinity",
+    "iterations": 5,
+    "metrics": {},
+    "ns_per_op": 5,
+    "bytes_per_op": null
+  },
+  {
+    "lang": "go",
+    "name": "example.com/other/Special/plus-Infinity",
+    "iterations": 5,
+    "metrics": {},
+    "ns_per_op": 5,
+    "allocs_per_op": null
+  },
+  {
+    "lang": "go",
+    "name": "example.com/other/Special/nan-metric",
+    "iterations": 5,
+    "metrics": {},
+    "ns_per_op": 5,
+    "allocs_per_op": 7
+  },
+  {
+    "lang": "go",
+    "name": "example.com/other/Special/inf-metric",
+    "iterations": 5,
+    "metrics": {
+      "y/op": 7
+    },
+    "ns_per_op": 5
+  },
+  {
+    "lang": "go",
+    "name": "example.com/other/Special/hex",
+    "iterations": 5,
+    "metrics": {},
+    "ns_per_op": 16,
+    "allocs_per_op": 1000
   }
 ]

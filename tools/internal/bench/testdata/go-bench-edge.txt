@@ -16,3 +16,13 @@ BenchmarkOther-2  1  5 ns/op
 Benchmark
 PASS
 ok  	github.com/jh125486/fldlint/go/conformance	1.0s
+BenchmarkSpecial/nan-4  5  NaN ns/op  10 B/op
+BenchmarkSpecial/nan-lower-4  5  nan ns/op  10 B/op
+BenchmarkSpecial/inf-4  5  inf ns/op  10 B/op
+BenchmarkSpecial/infinity-lower-4  5  infinity ns/op  10 B/op
+BenchmarkSpecial/Infinity-4  5  Infinity ns/op  10 B/op
+BenchmarkSpecial/neg-Infinity-4  5  5 ns/op  -Infinity B/op
+BenchmarkSpecial/plus-Infinity-4  5  5 ns/op  +Infinity allocs/op
+BenchmarkSpecial/nan-metric-4  5  5 ns/op  NaN B/op  7 allocs/op  NaN calls  NaN x/op
+BenchmarkSpecial/inf-metric-4  5  5 ns/op  inf B/op  Inf allocs/op  7 y/op
+BenchmarkSpecial/hex-4  5  0x10 ns/op  1_000 B/op  1e3 allocs/op

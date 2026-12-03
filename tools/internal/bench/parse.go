@@ -1,6 +1,8 @@
 package bench
 
 import (
+	"errors"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -46,13 +48,13 @@ func ParseGoBench(text string) []any {
 		if m == nil {
 			continue
 		}
-		iterations, _ := strconv.ParseFloat(m[2], 64)
+		iterations := jsNumber(m[2])
 		metrics := NewObj()
 		r := NewObj().Set("lang", "go").Set("name", pkg+"/"+m[1]).Set("iterations", iterations).Set("metrics", metrics)
 		fields := strings.Fields(m[3])
 		for i := 0; i+1 < len(fields); i += 2 {
-			v, err := strconv.ParseFloat(fields[i], 64)
-			if err != nil {
+			v := jsNumber(fields[i])
+			if math.IsNaN(v) {
 				continue
 			}
 			unit := fields[i+1]
@@ -115,4 +117,35 @@ func GuardRunProblems(guards []any, text string, expected []string) []string {
 		problems = append(problems, "go test reported a panic, timeout or build failure")
 	}
 	return problems
+}
+
+// jsNumber converts a word like JavaScript's Number(s) does, NaN when it is not
+// a number: only the exact spellings "Infinity", "+Infinity" and "-Infinity"
+// are infinite, 0x/0o/0b prefixes are accepted, and "nan", "inf" and digit
+// separators are not.
+func jsNumber(s string) float64 {
+	switch s {
+	case "Infinity", "+Infinity":
+		return math.Inf(1)
+	case "-Infinity":
+		return math.Inf(-1)
+	}
+	if len(s) > 2 && s[0] == '0' {
+		base := map[byte]int{'x': 16, 'X': 16, 'o': 8, 'O': 8, 'b': 2, 'B': 2}[s[1]]
+		if base != 0 {
+			n, err := strconv.ParseUint(s[2:], base, 64)
+			if err != nil && !errors.Is(err, strconv.ErrRange) {
+				return math.NaN()
+			}
+			return float64(n)
+		}
+	}
+	if lower := strings.ToLower(s); strings.ContainsAny(lower, "_pn") || strings.Contains(lower, "inf") {
+		return math.NaN()
+	}
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil && !errors.Is(err, strconv.ErrRange) {
+		return math.NaN()
+	}
+	return v
 }

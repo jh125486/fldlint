@@ -1,0 +1,6 @@
+name          before       after  after/before
+😀 smile     2.00 us     1.00 us          0.50
+café         3.00 us     3.00 us          1.00
+plain        1.50 us     3.00 us          2.00
+日本             40 ns       80 ns          2.00
+only in after: a😀😀b long name here

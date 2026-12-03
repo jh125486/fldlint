@@ -73,7 +73,7 @@ func TestWriteComparison(t *testing.T) {
 	// Pairs of testdata/reports; the golden text is what compare.mjs printed.
 	for _, pair := range [][2]string{
 		{"full", "slower"}, {"slower", "full"}, {"sort-a", "sort-b"}, {"sort-b", "sort-a"},
-		{"red-guards", "full"}, {"empty-results", "empty-results"}, {"full", "full"},
+		{"red-guards", "full"}, {"empty-results", "empty-results"}, {"full", "full"}, {"emoji-a", "emoji-b"},
 	} {
 		t.Run(pair[0]+" vs "+pair[1], func(t *testing.T) {
 			t.Parallel()
