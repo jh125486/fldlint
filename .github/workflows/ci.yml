@@ -177,6 +177,11 @@ jobs:
           node-version: 26
           cache: npm
           cache-dependency-path: js/package-lock.json
+      # The scenario runner is Go (tools/cmd/e2e), built by the e2e tasks.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tools/go.mod
+          cache: false
       - if: env.RUN_JAVA == 'true'
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:

@@ -10,10 +10,9 @@ compared exactly.
 
 ```
 e2e/
-  run.mjs                 runner for the JS and Java scenarios
   go/<scenario>/          Go scenarios, run by go/e2e/e2e_test.go
-  js/<scenario>/          JS scenarios, run by e2e/run.mjs js
-  java/<scenario>/        Java scenarios, run by e2e/run.mjs java
+  js/<scenario>/          JS scenarios, run by tools/cmd/e2e (e2e js)
+  java/<scenario>/        Java scenarios, run by tools/cmd/e2e (e2e java)
     scenario.json         the steps (commands, required exit codes, checks)
     project/              the project the tools run on (a scenario may reuse another's with "projectFrom")
     expected/             observed output: <step>.txt, <step>.patch, <step>.csv, <name>.tree/
@@ -23,7 +22,7 @@ Projects reuse files from `spec/fixtures` where they can (the `Before.java`,
 `input.go` and `input.ts` of `aliased-import`, `dynamic-key` and
 `non-ascii-prefix`), so an expectation stays traceable to a shared case.
 
-A runner copies `project/` to a temp directory, runs the steps in order with the
+The runners are `go/e2e/e2e_test.go` (Go scenarios) and `tools/cmd/e2e`, a standard-library Go program in the `tools/` module (`tools/internal/e2erun`; JS and Java scenarios, reached through the `e2e:js`, `e2e:java` and `e2e:update` tasks, which build it). A runner copies `project/` to a temp directory, runs the steps in order with the
 real tools, and compares. Nothing is written back to `project/`.
 
 ## Running
@@ -40,7 +39,7 @@ real tools, and compares. Nothing is written back to `project/`.
 scenario. The JS and Java scenarios run in the `e2e` CI job, which is gated by
 the changed-paths classifier (`task ci:classify`): a change
 under `e2e/js` or `e2e/java` turns on the `js` or `java` flag, one under `e2e/go`
-turns on `go`, and any other file under `e2e/` turns on both `js` and `java`.
+turns on `go`, and any other file under `e2e/`, or a change to the runner itself (`tools/cmd/e2e`, `tools/internal/e2erun`), turns on both `js` and `java`. The `fingerprints` tool and the baseline file are produced by `@fldlint/core` through `node`, so the JS build (`js/packages/core/dist`) must exist, which `task e2e:js` ensures.
 
 ## Scenarios
 
@@ -134,7 +133,7 @@ The fields of a step:
 | `contains` | Substrings the output must contain |
 | `noRecord` | Do not record the output (Maven console output, `go fix` output that varies by Go version) |
 | `sortLines` | Sort output lines before recording (parallel tools) |
-| `scrub` | JS and Java runner: `[[regex, replacement]]` applied to the output (ids, durations) |
+| `scrub` | JS and Java runner: `[[regex, replacement]]` applied to the output (ids, durations); the regexp is Go (RE2) syntax, so no lookaround or backreferences, and the replacement understands `$1`, `$&` and `$$` |
 | `sameOutputAs`, `sameFingerprintsAs` | Require the output, or the set of fingerprints, to equal an earlier step's |
 | `writeBaseline` | Build the shared baseline file from an earlier step's fingerprints, record it, and make it available as `{baseline}` |
 | `patch` (Java) | Record this file (`target/rewrite/rewrite.patch`) as `expected/<name>.patch`, minus its `index` lines |
