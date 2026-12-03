@@ -17,6 +17,8 @@ does, see CONTRIBUTING.md).
 - `js/`: JS/TS packages (npm workspace). Owns the only YAML loader/validator.
 - `go/`: Go analyzer and tools (`go/internal/spec`, `go/internal/fingerprint`).
 - `java/`: OpenRewrite recipes, Maven wrapper `java/mvnw` (JDK 21).
+- `tools/`: repository tooling, a separate Go module (standard library only;
+  `tools/cmd/<name>` per program, `tools/internal/` shared). Not released.
 - `spec/`: shared source of truth.
   - `rules.yaml`, `schema/`, `fixtures/` (`case.yaml` per case), `probes/yaml/`
   - `contracts/`: output format, fingerprint, baseline, SARIF, placeholders,
@@ -45,6 +47,7 @@ Run from the repo root; `task --list` shows all tasks (table in CONTRIBUTING.md)
 - `task parity`: JS and Go fingerprint/baseline output must be byte-identical.
 - `task spec:gen`, `task spec:check`, `task spec:tags`.
 - `task java:lint`, `task java:test` (JDK 21 and `unzip` required).
+- `task tools:test`, `task tools:lint`: when you change `tools/` (both run in `task check:go`).
 - `task workflows:lint`: only when you change `.github/workflows`.
 - No JDK: `FLDLINT_SKIP_JAVA=1 task check` skips the Java tasks (CI sets this
   where no JDK is available; Java runs in a separate path-filtered job).

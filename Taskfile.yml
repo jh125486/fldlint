@@ -11,7 +11,7 @@ vars:
   # Pinned workflow linters; CI and local both run these exact versions.
   ACTIONLINT: github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
   ZIZMOR: zizmor@1.33.1
-  # Pinned; must match docs/releasing.md and release-please-config.json (release-config.test.mjs checks).
+  # Pinned; must match docs/releasing.md and release-please-config.json (the releasecheck tests in tools/ check).
   RELEASE_PLEASE: release-please@17.6.0
 
 tasks:
@@ -40,10 +40,12 @@ tasks:
       - task: parity
 
   check:go:
-    desc: Go lint and race tests (including the golangci plugin module)
+    desc: Go lint and race tests (including the golangci plugin module and the tools module)
     cmds:
       - task: go:lint
       - task: go:test
+      - task: tools:lint
+      - task: tools:test
       - task: go:plugin-test
       - task: corpus:selftest:go
 
@@ -189,6 +191,16 @@ tasks:
     desc: Run golangci-lint (pinned v2.15.0 via go run)
     cmds:
       - cd go && go run {{.GOLANGCI_LINT}} run ./...
+
+  tools:test:
+    desc: Run the repository tooling tests (separate module tools/) with the race detector; the release-config ESLint check needs the js dependencies and skips without them
+    cmds:
+      - cd tools && go test -race -count=1 ./...
+
+  tools:lint:
+    desc: Run golangci-lint (pinned via go run) on the repository tooling module, tools/
+    cmds:
+      - cd tools && go run {{.GOLANGCI_LINT}} run ./...
 
   go:plugin-test:
     desc: Lint, vet and test the golangci-lint module plugin (separate module go/golangci); fails if its stubs drift from the analyzer's
@@ -618,7 +630,7 @@ tasks:
             p=${p%"$cr"}
             [ -n "$p" ] || continue
             n=$((n + 1))
-            case $p in .github/* | Taskfile.yml | go/go.mod | go/go.sum | release-please-config.json | .release-please-manifest.json | docs/releasing.md) workflows=true ;; esac
+            case $p in .github/* | Taskfile.yml | tools/* | go/go.mod | go/go.sum | release-please-config.json | .release-please-manifest.json | docs/releasing.md) workflows=true ;; esac
             case $p in
               # Generated files (Taskfile GEN_FILES), shared fixtures and the spec generator:
               # every language consumes them, and spec:check must see them.
@@ -628,6 +640,8 @@ tasks:
               # The Java rule table is generated from the spec by go/internal/spec/gen.
               go/internal/spec/*) go=true java=true ;;
               go/*) go=true ;;
+              # Repository tooling (separate Go module); workflows:test also runs its release guards.
+              tools/*) go=true ;;
               js/*) js=true ;;
               java/*) java=true ;;
               # Shared inputs: spec, task runner, workflows, tool versions, root manifests.
@@ -640,7 +654,7 @@ tasks:
               e2e/js/*) js=true ;;
               e2e/java/*) java=true ;;
               e2e/*) js=true java=true ;;
-              # Release docs are checked against the release config (release-config.test.mjs).
+              # Release docs are checked against the release config (tools/internal/releasecheck).
               docs/releasing.md) ;;
               # Documentation outside the code trees.
               docs/* | *.md) continue ;;
@@ -742,6 +756,12 @@ tasks:
         check "go.mod is workflows"     'go/go.mod\n'                                      "true false false true true"
         check "go.sum is workflows"     'go/go.sum\n'                                      "true false false true true"
         check "go source not workflows" 'go/a.go\n'                                        "true false false true false"
+        check "tools source"            'tools/internal/releaseprep/releaseprep.go\n'       "true false false true true"
+        check "tools go.mod"            'tools/go.mod\n'                                   "true false false true true"
+        check "tools lint config"       'tools/.golangci.yml\n'                             "true false false true true"
+        check "tools cmd and go mix"    'tools/cmd/x/main.go\ngo/a.go\n'                    "true false false true true"
+        check "tools plus js"           'tools/cmd/x/main.go\njs/packages/core/src/a.ts\n' "true true false true true"
+        check "tools-like prefix is unknown" 'toolsmith/a.go\n'                            "true true true true false"
         check "golangci plugin source"  'go/golangci/plugin.go\n'                         "true false false true false"
         check "golangci plugin go.mod"  'go/golangci/go.mod\n'                            "true false false true false"
         check "golangci plugin testdata" 'go/golangci/testdata/.custom-gcl.yml\n'         "true false false true false"
@@ -795,10 +815,10 @@ tasks:
         echo "ok   invalid base ref fails without output"
 
   workflows:test:
-    desc: CI change classifier tests, release-pipeline guards (heredoc syntax, config shape, prepare script, Release Please versions) and the Dependabot verifiers (programs, the verify Taskfile and the workflow's privileged job structure)
+    desc: CI change classifier tests, release-pipeline guards (the Go release-config tests in tools/ for heredoc syntax and ESLint, config shape and Release Please versions) and the Dependabot verifiers (programs, the verify Taskfile and the workflow's privileged job structure)
     cmds:
       - task: ci:classify:test
-      - node --test .github/scripts/release-config.test.mjs
+      - cd tools && go test -count=1 ./internal/releasecheck/
       - node --test .github/scripts/verify-action-pins.test.mjs .github/scripts/verify-pr-commits.test.mjs .github/scripts/verify-tasks.test.mjs
 
   release:prepare:
@@ -807,7 +827,13 @@ tasks:
       - sh: test -n "$FLDLINT_RELEASE_METADATA"
         msg: Set FLDLINT_RELEASE_METADATA to a directory outside the worktree (see docs/releasing.md)
     cmds:
-      - npm exec --yes --package={{.RELEASE_PLEASE}} -- sh -c 'node .github/scripts/prepare-release-pr.cjs "$(command -v release-please)" "$FLDLINT_RELEASE_METADATA"'
+      - |
+        set -eu
+        # The program runs from the worktree root, so build it outside the tree first.
+        bin=$(mktemp -d)
+        trap 'rm -rf "$bin"' EXIT
+        go build -C tools -o "$bin/prepare-release-pr" ./cmd/prepare-release-pr
+        PREPARE_RELEASE_PR="$bin/prepare-release-pr" npm exec --yes --package={{.RELEASE_PLEASE}} -- sh -c '"$PREPARE_RELEASE_PR" "$(command -v release-please)" "$FLDLINT_RELEASE_METADATA"'
 
   workflows:lint:
     desc: Test the change classifier, then lint .github/workflows with actionlint (go run) and zizmor (uvx, needs uv)

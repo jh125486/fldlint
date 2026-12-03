@@ -42,6 +42,7 @@ Locally, `task check` runs `check:shared`, `check:go`, `check:js`, `java:lint` a
 | `task js:ts-next` | Non-required canary: typecheck and build with `typescript@latest` |
 | `task go:test` | Go tests with the race detector (`go test -race ./...` in `go/`) |
 | `task go:lint` | `golangci-lint` v2.15.0, pinned via `go run` |
+| `task tools:test`, `task tools:lint` | Race tests and `golangci-lint` for the repository tooling module `tools/` (standard library only, own `go.mod`, one `tools/cmd/<name>` per program, shared helpers in `tools/internal/`); both run in `task check:go` |
 | `task java:test` | `cd java && ./mvnw -B verify`: compiles, runs the unit tests and the conformance harness (every case in `spec/generated/spec.json` is discovered and every case with an `expect.java` runs; the rest are not applicable) |
 | `task java:lint` | Checks Java formatting (Spotless, google-java-format) and compiles main and test code with `-Xlint:all -Werror` plus Error Prone (Maven profile `lint`, builds into `java/target-lint`). Fix formatting with `cd java && ./mvnw spotless:apply`; `RulesGen.java` is generated and excluded (ADR 012) |
 | `task e2e:go` | Go end-to-end scenarios (`e2e/go`, offline); also run by `task go:test`, so `task check` covers them |
@@ -53,7 +54,7 @@ Locally, `task check` runs `check:shared`, `check:go`, `check:js`, `java:lint` a
 | `task conformance:matrix` | Runs the JS, Go and Java fixture harnesses in report mode and writes `tmp/conformance/conformance.json` and `summary.md`; `task conformance:gate` (with `FLDLINT_ENGINES=js,go,java`) fails on pending or failing cases. Also `conformance:js`, `:go`, `:java`; expectations come from `spec/generated/spec.json` (needs `jq`); the task fails if a harness exits non-zero or reports nothing. Not part of `task check` |
 | `task ci:classify -- origin/main` | Prints the CI scope flags for committed changes between `origin/main` and `HEAD`; substitute the base ref as needed |
 | `task ci:classify:test` | Runs the CI change classifier's table tests (also run by `task workflows:test`) |
-| `task release:prepare` | Materializes the Release Please candidate locally for a signed commit (needs `FLDLINT_RELEASE_METADATA`); see [docs/releasing.md](docs/releasing.md). Its guard tests run in `task workflows:test` |
+| `task release:prepare` | Materializes the Release Please candidate locally for a signed commit (needs `FLDLINT_RELEASE_METADATA`); builds `tools/cmd/prepare-release-pr` and runs it under the pinned `release-please`; see [docs/releasing.md](docs/releasing.md). The release-config guard tests (`tools/internal/releasecheck`) run in `task workflows:test` |
 | `task workflows:lint` | actionlint v1.7.12 (`go run`) and zizmor 1.33.1 (`uvx`, needs [uv](https://docs.astral.sh/uv/)) on `.github/workflows`; run by the `workflows` CI job, not part of `task check` |
 | `task lint` | `js:lint`, `go:lint` and `java:lint` |
 | `task test` | `js:test`, `go:test` and `java:test` |
@@ -86,7 +87,9 @@ If you change `spec/rules.yaml`, run
 Scripts are discouraged. Put logic in `Taskfile.yml` tasks; workflows and
 contributors call `task ...`, never a script path. A new `.sh`, `.mjs`, `.cjs`
 or other loose program needs explicit owner approval, and when one is
-unavoidable it must still run only through a task and keep its tests.
+unavoidable it must still run only through a task and keep its tests. A program
+that is too large for a task is written in Go under `tools/` (standard library
+only) and reached through a task.
 
 ## Dependabot auto-merge
 
