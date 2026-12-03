@@ -297,16 +297,19 @@ tasks:
     deps: [js:install]
     cmds:
       - cd js && npm run build --silent
-      - node e2e/run.mjs js {{.CLI_ARGS}}
+      - task: e2e:run
+        vars: {RUNNER_ARGS: "js {{.CLI_ARGS}}"}
 
   e2e:java:
     desc: Java end-to-end scenarios (e2e/java, rewrite-maven-plugin on multi-module and edge projects; installs a local snapshot first; FLDLINT_SKIP_JAVA=1 skips). Not part of 'task check'; CI runs it in the e2e job
     cmds:
-      - |
-        if [ "$FLDLINT_SKIP_JAVA" = "1" ]; then echo "e2e:java skipped (FLDLINT_SKIP_JAVA=1)"; exit 0; fi
-        set -e
-        (cd java && ./mvnw -B -q -DskipTests install)
-        node e2e/run.mjs java {{.CLI_ARGS}}
+      - cmd: echo "e2e:java skipped (FLDLINT_SKIP_JAVA=1)"
+        if: test "$FLDLINT_SKIP_JAVA" = "1"
+      - cmd: cd java && ./mvnw -B -q -DskipTests install
+        if: test "$FLDLINT_SKIP_JAVA" != "1"
+      - task: e2e:run
+        vars: {RUNNER_ARGS: "java {{.CLI_ARGS}}"}
+        if: test "$FLDLINT_SKIP_JAVA" != "1"
 
   e2e:
     desc: All end-to-end scenarios (e2e:go, e2e:js, e2e:java)
@@ -321,12 +324,27 @@ tasks:
     cmds:
       - cd go && go test -count=1 ./e2e -run TestE2E -update
       - cd js && npm run build --silent
-      - node e2e/run.mjs js --update
+      - task: e2e:run
+        vars: {RUNNER_ARGS: "js --update"}
+      - cmd: 'echo "e2e:update: java skipped (FLDLINT_SKIP_JAVA=1)"'
+        if: test "$FLDLINT_SKIP_JAVA" = "1"
+      - cmd: cd java && ./mvnw -B -q -DskipTests install
+        if: test "$FLDLINT_SKIP_JAVA" != "1"
+      - task: e2e:run
+        vars: {RUNNER_ARGS: "java --update"}
+        if: test "$FLDLINT_SKIP_JAVA" != "1"
+
+  e2e:run:
+    desc: Build and run the JS and Java scenario runner (tools/cmd/e2e) from the repository root; used by e2e:js, e2e:java and e2e:update
+    internal: true
+    cmds:
       - |
-        if [ "$FLDLINT_SKIP_JAVA" = "1" ]; then echo "e2e:update: java skipped (FLDLINT_SKIP_JAVA=1)"; exit 0; fi
-        set -e
-        (cd java && ./mvnw -B -q -DskipTests install)
-        node e2e/run.mjs java --update
+        set -eu
+        # The runner works from the repository root, so build it outside the tree first.
+        bin=$(mktemp -d)
+        trap 'rm -rf "$bin"' EXIT
+        go build -C tools -o "$bin/e2e" ./cmd/e2e
+        "$bin/e2e" {{.RUNNER_ARGS}}
 
   corpus:
     desc: Real-repo corpus (spec/corpus.json; needs network, git, Go, Node, JDK 21), read-only dry runs, fixes applied in temp copies only, then compare with spec/corpus-snapshot.json. Not part of 'task check'. Extra args go to the runner, e.g. 'task corpus -- --only hello-go'
@@ -625,6 +643,8 @@ tasks:
               # The Java rule table is generated from the spec by go/internal/spec/gen.
               go/internal/spec/*) go=true java=true ;;
               go/*) go=true ;;
+              # The scenario runner decides what the e2e job proves, so it runs all of them.
+              tools/cmd/e2e/* | tools/internal/e2erun/*) go=true js=true java=true ;;
               # Repository tooling (separate Go module); workflows:test also runs its release guards.
               tools/*) go=true ;;
               js/*) js=true ;;
@@ -634,7 +654,7 @@ tasks:
                 | package.json | package-lock.json | pnpm-lock.yaml | pnpm-workspace.yaml | yarn.lock \
                 | pom.xml | build.gradle | build.gradle.kts | settings.gradle | settings.gradle.kts) all ;;
               # End-to-end scenarios: the Go ones run in go:test, the JS and Java ones in the e2e
-              # job; their shared runner (e2e/run.mjs and anything else at the top) feeds both.
+              # job; anything else at the top of e2e/ feeds both.
               e2e/go/*) go=true ;;
               e2e/js/*) js=true ;;
               e2e/java/*) java=true ;;
@@ -755,7 +775,8 @@ tasks:
         check "e2e go expected"         'e2e/go/mixed/expected/report.txt\n'               "true false false true false"
         check "e2e js scenario"         'e2e/js/mixed/scenario.json\n'                     "false true false true false"
         check "e2e java scenario"       'e2e/java/multi-module/project/pom.xml\n'          "false false true true false"
-        check "e2e runner is js+java"   'e2e/run.mjs\n'                                    "false true true true false"
+        check "e2e runner is js+java"   'tools/internal/e2erun/run.go\n'                   "true true true true true"
+        check "e2e runner command"      'tools/cmd/e2e/main.go\n'                          "true true true true true"
         check "e2e unknown top file"    'e2e/other.txt\n'                                  "false true true true false"
         check "e2e go plus java"        'e2e/go/a/scenario.json\ne2e/java/b/scenario.json\n' "true false true true false"
         check "non-ASCII docs path"     'docs/café.md\n'                         "false false false false false"
