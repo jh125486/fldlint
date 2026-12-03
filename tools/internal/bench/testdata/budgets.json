@@ -1,0 +1,25 @@
+{
+  "tolerance": 1.5,
+  "budgets": {
+    "conformance/DetectSite/static-key": 11000,
+    "conformance/Plan/static-key": 1200,
+    "conformance/AnalyzerPackage/calls=1": 74000,
+    "conformance/AnalyzerPackage/calls=100": 690000,
+    "conformance/AnalyzerPackage/calls=1000": 11000000,
+    "conformance/AnalyzerPackage/funcs=1000": 28000000,
+    "internal/sarif/Convert/files=1000": 43000000,
+    "internal/sarif/Convert/onefile=10000": 430000000,
+    "core/analyze/calls=100": 29000000,
+    "core/analyze/calls=1000": 350000000,
+    "core/analyze/large-file": 380000000,
+    "core/rewrite/calls=1000": 370000000,
+    "eslint/no-rules": 510000000,
+    "eslint/all-rules(12)": 540000000,
+    "codemod/tree": 390000000,
+    "binding-proof/prove/calls=1000": 8000000,
+    "recipe/migrate/calls=1": 100000000,
+    "recipe/migrate/calls=100": 200000000,
+    "recipe/migrate/calls=1000": 2700000000,
+    "rewrite-dryrun/smoke": 11000000000
+  }
+}

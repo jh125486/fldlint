@@ -1,0 +1,17 @@
+{
+  "env": {
+    "machine": {
+      "os": "Darwin 25.0.0",
+      "arch": "arm64",
+      "cpu": "Apple M5 Pro",
+      "logical_cpus": 18,
+      "memory_gb": 48
+    },
+    "tool": {
+      "jdk": null
+    },
+    "measured": "2026-12-03T10:10:00.000Z"
+  },
+  "skipped": "FLDLINT_SKIP_JAVA=1",
+  "results": []
+}

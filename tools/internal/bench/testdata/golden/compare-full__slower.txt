@@ -1,0 +1,32 @@
+name                                          before       after  after/before
+conformance/AnalyzerPackage/calls=1         59.67 us    59.67 us          1.00
+conformance/AnalyzerPackage/calls=10       114.42 us   143.02 us          1.25
+conformance/AnalyzerPackage/calls=100      305.96 us   458.94 us          1.50
+conformance/AnalyzerPackage/calls=1000       3.18 ms     5.56 ms          1.75
+conformance/AnalyzerPackage/funcs=1         51.08 us   102.17 us          2.00
+conformance/AnalyzerPackage/funcs=10       102.38 us   102.38 us          1.00
+conformance/AnalyzerPackage/funcs=100      523.67 us   654.58 us          1.25
+conformance/AnalyzerPackage/funcs=1000       6.38 ms     9.57 ms          1.50
+conformance/DetectSite/ctx-method           26.58 us    46.52 us          1.75
+conformance/DetectSite/dynamic-key          27.88 us    34.84 us          1.25
+conformance/DetectSite/method-expression    25.83 us    38.75 us          1.50
+conformance/DetectSite/parenthesized-key    23.00 us    46.00 us          2.00
+conformance/Plan/ctx-method                  5.00 us     8.75 us          1.75
+conformance/Plan/dynamic-key                  583 ns   728.75 ns          1.25
+conformance/Plan/method-expression            833 ns     1.25 us          1.50
+conformance/Plan/parenthesized-key           4.88 us     9.75 us          2.00
+conformance/Plan/static-key                  4.88 us     4.88 us          1.00
+core/analyze/calls=100                      12.50 ms    12.50 ms          1.00
+core/analyze/calls=1000                    400.25 ms   400.25 ms          1.00
+core/analyze/large-file                    900.00 ms   900.00 ms          1.00
+eslint/all-rules(12)                       540.00 ms   540.00 ms          1.00
+eslint/no-rules                            300.13 ms   300.13 ms          1.00
+internal/sarif/Convert/files=100             3.35 ms     5.87 ms          1.75
+internal/sarif/Convert/files=1000           21.63 ms    43.27 ms          2.00
+internal/sarif/Convert/files=10000         188.30 ms   188.30 ms          1.00
+internal/sarif/Convert/onefile=100           1.74 ms     2.17 ms          1.25
+internal/sarif/Convert/onefile=1000         18.50 ms    27.75 ms          1.50
+internal/sarif/Convert/onefile=10000       186.56 ms   326.48 ms          1.75
+unicode "quoted" <tag> & é 	                1.13 us     1.13 us          1.00
+
+only in before: conformance/DetectSite/static-key, recipe/migrate/calls=1, rewrite-dryrun/smoke

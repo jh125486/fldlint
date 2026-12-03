@@ -1,0 +1,10 @@
+=== RUN   TestConvertScaling
+    bench_test.go:127: invalid input: boom
+    bench_test.go:128: scaling TestConvertScaling/onefile: factor=0.97 limit=3 per-diag-1000=21us per-diag-10000=20us
+--- FAIL: TestConvertScaling (2.76s)
+    --- FAIL: TestConvertScaling/files (1.39s)
+    --- PASS: TestConvertScaling/onefile (1.36s)
+=== RUN   TestAnalyzerScaling/one_function
+    bench_test.go:257: scaling TestAnalyzerScaling/one_function: factor=7.01 limit=3 per-call-100=2µs per-call-1000=14µs
+--- FAIL: TestAnalyzerScaling/one_function (0.5s)
+    --- PASS: TestAnalyzerScaling/function_per_call (0.06s)

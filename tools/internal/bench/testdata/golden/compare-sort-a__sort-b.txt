@@ -1,0 +1,22 @@
+name          before       after  after/before
+1/x          2.63 us    21.00 us          8.00
+a            2.88 us    24.00 us          8.35
+A            2.75 us    22.50 us          8.18
+a b          2.13 us    15.00 us          7.06
+a-b          2.25 us    16.50 us          7.33
+a(1)         2.38 us    18.00 us          7.58
+Alpha/y      1.25 us     4.50 us          3.60
+beta/x       1.50 us     7.50 us          5.00
+beta/X       1.38 us     6.00 us          4.36
+calls_1      2.00 us    13.50 us          6.75
+calls-1      1.88 us    12.00 us          6.40
+calls=1      1.75 us    10.50 us          6.00
+calls=10     1.63 us     9.00 us          5.54
+é/x          2.50 us    19.50 us          7.80
+
+only in before: Zeta/x, alpha/x
+only in after: only-b
+
+scaling guard red in before: g
+
+scaling guard red in after: g

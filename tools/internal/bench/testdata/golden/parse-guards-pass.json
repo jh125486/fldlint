@@ -1,0 +1,22 @@
+[
+  {
+    "name": "TestAnalyzerScaling/one_function",
+    "ok": true,
+    "detail": "factor=1.01 limit=3 per-call-100=2.878µs per-call-1000=2.921µs"
+  },
+  {
+    "name": "TestAnalyzerScaling/function_per_call",
+    "ok": true,
+    "detail": "factor=1.39 limit=3 per-call-100=4.145µs per-call-1000=5.758µs"
+  },
+  {
+    "name": "TestConvertScaling/files",
+    "ok": true,
+    "detail": "factor=1.00 limit=3 per-diag-1000=18.128µs per-diag-10000=18.104µs"
+  },
+  {
+    "name": "TestConvertScaling/onefile",
+    "ok": true,
+    "detail": "factor=1.05 limit=3 per-diag-1000=17.331µs per-diag-10000=18.252µs"
+  }
+]
