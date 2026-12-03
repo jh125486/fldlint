@@ -42,6 +42,11 @@ func (r *Runner) Main(args []string) int {
 		r.logf(r.Stderr, "%s\n", usage)
 		return 2
 	}
+	if r.signaled.Load() {
+		// A signal arrived: the handler is cleaning up and exits 130 or 143 itself; returning
+		// here would exit with another code while the temp dirs are still being removed.
+		select {}
+	}
 	if err != nil {
 		r.logf(r.Stderr, "corpus: %s\n", err)
 		return 2
@@ -59,6 +64,7 @@ func (r *Runner) handleSignals(exit func(int)) func() {
 	go func() {
 		select {
 		case sig := <-ch:
+			r.signaled.Store(true)
 			r.KillAll()
 			if sig == syscall.SIGINT {
 				exit(130)
@@ -212,7 +218,7 @@ func (r *Runner) cmdRun(argv []string) error {
 	if err != nil {
 		return err
 	}
-	defer r.handleSignals(os.Exit)()
+	defer r.handleSignals(r.exit)()
 	defer r.KillAll()
 	if r.caches, err = InitCaches(prep); err != nil {
 		return err

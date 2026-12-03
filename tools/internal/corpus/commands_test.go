@@ -27,6 +27,31 @@ func resultJSON(repos string) string { return `{"schema":1,"generatedAt":"t","re
 
 const okRepo = `"status":"ok","sha":"` + sha1 + `","language":"go","counts":{"total":2,"rewrites":{},"skips":{"dynamic-key":2},"noFix":{}},"build":{"pre":{"cmd":"c","ok":true,"exit":0},"post":{"skipped":"nothing changed"}}`
 
+// A failing step must still print its "corpus: ..." line and exit 2 (the weekly
+// workflow's only explanation of the failure). Not parallel: it sets PATH.
+func TestRunnerMainReportsAFailedStep(t *testing.T) {
+	shim := t.TempDir()
+	if err := os.WriteFile(filepath.Join(shim, "go"), []byte("#!/bin/sh\necho boom >&2\nexit 1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", shim+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("RUNNER_TEMP", t.TempDir())
+	root := t.TempDir()
+	for _, d := range []string{"spec", "go"} {
+		if err := os.MkdirAll(filepath.Join(root, d), 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "spec/corpus.json"), []byte(corpusJSON("x")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := corpus.NewRunner(root, &stdout, &stderr).Main([]string{"run", "--out", filepath.Join(t.TempDir(), "r.json")})
+	if code != 2 || !strings.Contains(stderr.String(), "corpus: building fldlint failed: boom") {
+		t.Errorf("exit %d, stderr %q", code, stderr.String())
+	}
+}
+
 func TestRunnerMain(t *testing.T) {
 	t.Parallel()
 	snapshot := resultJSON(`"a":{` + okRepo + `}`)

@@ -31,8 +31,12 @@ type Runner struct {
 	javaCoords  string
 	javaVersion string
 
-	// stopping is set once a signal arrived: the killed children make steps fail, and that is not reported.
+	// stopping (set by KillAll) makes sh and makeTmp refuse new work.
 	stopping atomic.Bool
+	// signaled is set only when SIGINT or SIGTERM arrived: the killed children make steps fail,
+	// which is not reported, and Main must not exit before the handler did.
+	signaled atomic.Bool
+	exitFn   func(int) // os.Exit unless a test replaces it
 	mu       sync.Mutex
 	children map[*exec.Cmd]struct{}
 	tmpDirs  map[string]struct{}
@@ -43,6 +47,14 @@ func NewRunner(root string, stdout, stderr io.Writer) *Runner {
 	return &Runner{Root: root, Env: EnvMap(os.Environ()), Stdout: stdout, Stderr: stderr}
 }
 
+func (r *Runner) exit(code int) {
+	if r.exitFn != nil {
+		r.exitFn(code)
+		return
+	}
+	os.Exit(code)
+}
+
 func (r *Runner) js() string {
 	if r.jsDir != "" {
 		return r.jsDir
@@ -51,7 +63,7 @@ func (r *Runner) js() string {
 }
 
 func (r *Runner) logf(w io.Writer, format string, a ...any) {
-	if !r.stopping.Load() {
+	if !r.signaled.Load() {
 		_, _ = fmt.Fprintf(w, format, a...)
 	}
 }

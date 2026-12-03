@@ -8,7 +8,10 @@ import (
 
 // FindRoot returns the nearest directory at or above start that holds spec/corpus.json.
 func FindRoot(start string) (string, error) {
-	dir := start
+	dir, err := filepath.Abs(start)
+	if err != nil {
+		return "", err
+	}
 	for {
 		if _, err := os.Stat(filepath.Join(dir, "spec", "corpus.json")); err == nil {
 			return dir, nil

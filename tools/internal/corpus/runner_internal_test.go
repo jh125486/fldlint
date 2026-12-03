@@ -314,6 +314,69 @@ func TestHandleSignals(t *testing.T) {
 	}
 }
 
+// TestMainExitsThroughTheSignalHandler: after SIGTERM during the first repo's git step, Main must
+// not return (and so not exit 2) before the handler finished cleaning up and exited 143; the second
+// repo must never start git.
+func TestMainExitsThroughTheSignalHandler(t *testing.T) { // not parallel: PATH and a process-wide signal
+	root, err := FindRoot(".")
+	if err != nil {
+		t.Skip("not inside the repository")
+	}
+	shim, runnerTemp := t.TempDir(), t.TempDir()
+	calls := filepath.Join(shim, "calls")
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git is not installed")
+	}
+	// Only the corpus' `git init` hangs; `go build` stamps VCS info through git and must keep working.
+	script := "#!/bin/sh\nfor a in \"$@\"; do\n  if [ \"$a\" = init ]; then echo x >> " + calls + "; sleep 30; exit 1; fi\ndone\nexec " + realGit + " \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(shim, "git"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", shim+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("RUNNER_TEMP", runnerTemp)
+	r := NewRunner(root, &strings.Builder{}, &strings.Builder{})
+	exited := make(chan int, 1)
+	var leftover []os.DirEntry
+	r.exitFn = func(c int) {
+		leftover, _ = os.ReadDir(runnerTemp)
+		exited <- c
+	}
+	returned := make(chan int, 1)
+	go func() {
+		returned <- r.Main([]string{"run", "--only", "hello-go,ld-sample-app-go", "--out", filepath.Join(t.TempDir(), "r.json")})
+	}()
+	for i := 0; i < 3000; i++ { // until the first git call is running
+		if _, err := os.Stat(calls); err == nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case c := <-exited:
+		if c != 143 {
+			t.Errorf("exit %d, want 143", c)
+		}
+	case <-time.After(60 * time.Second):
+		t.Fatal("the handler did not exit")
+	}
+	time.Sleep(300 * time.Millisecond) // a Main that returns does so within this time
+	select {
+	case c := <-returned:
+		t.Errorf("Main returned %d instead of leaving the exit to the handler", c)
+	default:
+	}
+	if len(leftover) != 0 {
+		t.Errorf("temp dirs left when the handler exited: %v", leftover)
+	}
+	if b, _ := os.ReadFile(calls); strings.Count(string(b), "x") != 1 {
+		t.Errorf("git was started %d times, want 1", strings.Count(string(b), "x"))
+	}
+}
+
 func TestTail(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

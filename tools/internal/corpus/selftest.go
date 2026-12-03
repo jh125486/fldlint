@@ -256,7 +256,7 @@ func (r *Runner) cmdSelftest(argv []string) (int, error) {
 	if len(langs) == 0 {
 		return 0, fmt.Errorf("unknown --lang %s", only)
 	}
-	defer r.handleSignals(os.Exit)()
+	defer r.handleSignals(r.exit)()
 	failed := 0
 	for _, lang := range langs {
 		tmp, err := r.makeTmp("fldlint-corpus-self-" + lang + "-")

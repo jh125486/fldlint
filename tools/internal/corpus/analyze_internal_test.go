@@ -79,10 +79,12 @@ func TestRemoveNpmrc(t *testing.T) {
 	if err := os.Symlink(filepath.Join(outside, ".npmrc"), filepath.Join(root, "sym", ".npmrc")); err != nil {
 		t.Fatal(err)
 	}
+	// A directory named .npmrc, with contents, is removed whole.
+	write("dir/.npmrc/inner/.npmrc")
 	if err := removeNpmrc(root); err != nil {
 		t.Fatal(err)
 	}
-	gone := []string{".npmrc", "a/.npmrc", "a/b/.npmrc", "target/real/.npmrc", "sym/.npmrc"}
+	gone := []string{"dir/.npmrc", ".npmrc", "a/.npmrc", "a/b/.npmrc", "target/real/.npmrc", "sym/.npmrc"}
 	kept := []string{"a/keep.txt", "node_modules/p/.npmrc", ".git/.npmrc"}
 	for _, rel := range gone {
 		if _, err := os.Lstat(filepath.Join(root, rel)); err == nil {
