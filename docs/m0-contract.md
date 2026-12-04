@@ -557,6 +557,9 @@ as frozen history. Anything not listed: stop and ask.
   approved.
 - Go (build time only): `github.com/golangci/plugin-module-register`, only in
   the golangci-lint module plugin (issue #18); never imported by the analyzer.
+- Go real-SDK compile check (test time only): `launchdarkly/go-server-sdk/v7`
+  v7.23.0 and `open-feature/go-sdk` v1.20.0, only in the separate module
+  `go/compilecheck`.
 - Java (test/build time only; ADR 009, issue #9): Maven via the script-only Maven Wrapper
   (3.9.16, pinned `distributionSha256Sum`), JDK 21 to build, `maven.compiler.release=8`.
   OpenRewrite 8.90.4: `rewrite-java` (provided), `rewrite-test` and `rewrite-java-21`

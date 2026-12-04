@@ -39,3 +39,13 @@ updates:
     directory: /go/golangci
     schedule:
       interval: weekly
+  - package-ecosystem: gomod
+    directory: /go/compilecheck
+    schedule:
+      interval: weekly
+    groups:
+      # The two SDKs and their transitive requirements move together, so the
+      # compile check always runs against one consistent set.
+      real-sdks:
+        patterns:
+          - "*"

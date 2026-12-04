@@ -246,6 +246,12 @@ tasks:
         echo "$out" | grep -q '0 issues' || { echo "go:plugin-smoke: expected '0 issues' after --fix" >&2; exit 1; }
         cd "$root"
 
+  go:compilecheck:
+    desc: Compile every Go fixture input and golden against the real LaunchDarkly and OpenFeature SDKs (separate module go/compilecheck, pinned versions; needs network and module downloads). Not part of 'task check'; CI runs it in the go-compilecheck job
+    cmds:
+      - cd go/compilecheck && go run {{.GOLANGCI_LINT}} run -c ../.golangci.yml ./...
+      - cd go/compilecheck && go vet ./... && go test -race -count=1 ./...
+
   java:test:
     desc: Run the Java build and tests (JDK 21; ./mvnw verify, includes the conformance harness; FLDLINT_SKIP_JAVA=1 skips)
     cmds:
@@ -802,6 +808,8 @@ tasks:
         check "golangci plugin source"  'go/golangci/plugin.go\n'                         "true false false true false"
         check "golangci plugin go.mod"  'go/golangci/go.mod\n'                            "true false false true false"
         check "golangci plugin testdata" 'go/golangci/testdata/.custom-gcl.yml\n'         "true false false true false"
+        check "compilecheck test"       'go/compilecheck/compilecheck_test.go\n'          "true false false true false"
+        check "compilecheck go.sum"     'go/compilecheck/go.sum\n'                        "true false false true false"
         check ".gitattributes"          '.gitattributes\n'                                 "true true true true false"
         check "e2e go scenario"         'e2e/go/mixed/project/app/handlers.go\n'           "true false false true false"
         check "e2e go expected"         'e2e/go/mixed/expected/report.txt\n'               "true false false true false"
