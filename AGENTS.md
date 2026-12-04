@@ -110,8 +110,11 @@ it must be the latest stable version. Pin Actions as the repo already does
 Scripts are discouraged. Logic lives in `Taskfile.yml` tasks; workflows and
 humans call `task ...`, never a script path. Adding any new `.sh`, `.mjs`,
 `.cjs` or other loose program needs explicit owner approval. When one is
-unavoidable it still runs only through a task and keeps its tests. Coder briefs
-must state this rule.
+unavoidable it still runs only through a task and keeps its tests. The one
+owner-accepted exception is the privileged job of
+`dependabot-auto-merge.yml`, which runs the hash-checked verifier binaries a
+build job produced, by path (see CONTRIBUTING.md, "Dependabot auto-merge").
+Coder briefs must state this rule.
 
 ## Decisions
 
