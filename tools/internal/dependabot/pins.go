@@ -202,9 +202,9 @@ func (g GH) get(ctx context.Context, path string) (Object, error) {
 	if run == nil {
 		run = ExecRunner
 	}
-	out, errOut, err := run(ctx, "api", path)
+	out, _, err := run(ctx, "api", path)
 	if err != nil {
-		return Object{}, fmt.Errorf("gh api %s failed: %w: %s", path, err, bytes.TrimSpace(errOut))
+		return Object{}, fmt.Errorf("gh api %s failed: %w", path, err)
 	}
 	var body struct {
 		Object *Object `json:"object"`

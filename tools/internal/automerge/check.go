@@ -358,10 +358,32 @@ func checkPins(f Facts, src Sources, byName map[string][]Line, add func(string, 
 	}
 }
 
-// lineWith returns the first line of text that uses the action.
+var (
+	blockStartRe = regexp.MustCompile(`^( *)(?:- )?[A-Za-z_][A-Za-z0-9_-]*: [|>][-+]?\s*(?:#.*)?$`)
+	usesLineRe   = regexp.MustCompile(`^ *(?:- )?uses: (\S+)`)
+)
+
+// lineWith returns the first line of a workflow that is a real `uses:` entry
+// for the action: not a comment, and not inside a block scalar (a `run: |`
+// script, say).
 func lineWith(text, action string) string {
+	block := -1 // indent of the key that opened the block scalar being skipped
 	for _, l := range strings.Split(text, "\n") {
-		if strings.Contains(l, "uses: "+action+"@") {
+		indent := len(l) - len(strings.TrimLeft(l, " "))
+		if block >= 0 {
+			if strings.TrimSpace(l) == "" || indent > block {
+				continue
+			}
+			block = -1
+		}
+		if m := blockStartRe.FindStringSubmatch(l); m != nil {
+			block = len(m[1])
+			if strings.HasPrefix(strings.TrimLeft(l, " "), "- ") {
+				block += 2
+			}
+			continue
+		}
+		if m := usesLineRe.FindStringSubmatch(l); m != nil && strings.HasPrefix(m[1], action+"@") {
 			return l
 		}
 	}

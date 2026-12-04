@@ -116,6 +116,14 @@ func TestCheck(t *testing.T) {
 			f.workflow = replace(t, f.workflow, "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1", "actions/checkout@"+otherSHA+" # v7.0.2", 0)
 			f.ci = strings.ReplaceAll(f.ci, "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1", "actions/checkout@"+otherSHA+" # v7.0.2")
 		}, ""},
+		{"a spoofed comment before the real pin in ci.yml is not used", func(t *testing.T, f *files) {
+			f.ci = replace(t, f.ci, "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1", "      # uses: actions/checkout@"+otherSHA+" # v7.0.2\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1", 0)
+			f.workflow = replace(t, f.workflow, "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1", "actions/checkout@"+otherSHA+" # v7.0.2", 0)
+		}, "actions/checkout is pinned as"},
+		{"a uses line inside a run block before the real pin is not used", func(t *testing.T, f *files) {
+			f.releaseNpm = replace(t, f.releaseNpm, "        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2", "        run: |\n          uses: actions/upload-artifact@"+otherSHA+" # v7.0.3\n        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2", 0)
+			f.workflow = replace(t, f.workflow, "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2", "actions/upload-artifact@"+otherSHA+" # v7.0.3", 0)
+		}, "actions/upload-artifact is pinned as"},
 		{"artifact actions bump together with release-npm.yml", func(t *testing.T, f *files) {
 			f.workflow = replace(t, f.workflow, "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2", "actions/upload-artifact@"+otherSHA+" # v7.0.3", 0)
 			f.releaseNpm = strings.ReplaceAll(f.releaseNpm, "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2", "actions/upload-artifact@"+otherSHA+" # v7.0.3")

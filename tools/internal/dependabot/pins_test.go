@@ -280,7 +280,7 @@ func TestGH(t *testing.T) {
 			dependabot.Object{Type: "commit", SHA: shaA}, ""},
 		{"gh exits non-zero", run{"repos/o/r/git/ref/tags/v9": {err: exit, stderr: "gh: Not Found (HTTP 404)\n"}},
 			func(g dependabot.GH) (dependabot.Object, error) { return g.GetRef(t.Context(), "o", "r", "v9") }, dependabot.Object{},
-			"gh api repos/o/r/git/ref/tags/v9 failed: exit status 1: gh: Not Found (HTTP 404)"},
+			"gh api repos/o/r/git/ref/tags/v9 failed: exit status 1"},
 		{"gh is missing", run{"repos/o/r/git/ref/tags/v9": {err: exec.ErrNotFound}},
 			func(g dependabot.GH) (dependabot.Object, error) { return g.GetRef(t.Context(), "o", "r", "v9") }, dependabot.Object{}, "executable file not found"},
 		{"another start error", run{"repos/o/r/git/ref/tags/v9": {err: errors.New("fork failed")}},
@@ -351,7 +351,7 @@ func TestExecRunnerFailure(t *testing.T) {
 	t.Setenv("PATH", dir)
 	g := dependabot.GH{}
 	_, err := g.GetRef(t.Context(), "o", "r", "v1")
-	if err == nil || err.Error() != "gh api repos/o/r/git/ref/tags/v1 failed: exit status 1: gh: Not Found (HTTP 404)" {
+	if err == nil || err.Error() != "gh api repos/o/r/git/ref/tags/v1 failed: exit status 1" {
 		t.Fatalf("GetRef error = %q", err)
 	}
 }
