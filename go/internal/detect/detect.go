@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 
-	"golang.org/x/tools/go/ast/astutil"
 	"golang.org/x/tools/go/types/typeutil"
 
 	"github.com/jh125486/fldlint/go/internal/fingerprint"
@@ -202,6 +201,15 @@ type Env struct {
 
 	files map[*ast.File]*fileFacts
 	graph map[types.Object][]types.Object
+
+	// Per-Env caches (an Env is built per package and pass, so there is no
+	// shared state): the OpenFeature client variables of each scope, and the
+	// resolved openfeature.IClient. Both are position independent; the call
+	// position is applied on top of them in client.
+	clients     map[*types.Scope][]*types.Var
+	encl        map[*ast.File]map[*ast.CallExpr]*ast.FuncType
+	iclientDone bool
+	iclientType *types.Interface
 }
 
 func (e *Env) text(f File, n ast.Node) string {
@@ -414,18 +422,7 @@ func (e *Env) goctx(f File, call *ast.CallExpr, method string, rule spec.Rule) (
 // innermost function enclosing call, when it is exactly one, named, and still
 // the object the name resolves to at the call.
 func (e *Env) ctxParam(f File, call *ast.CallExpr) string {
-	path, _ := astutil.PathEnclosingInterval(f.AST, call.Pos(), call.End())
-	var ftype *ast.FuncType
-	for _, n := range path {
-		if fd, ok := n.(*ast.FuncDecl); ok {
-			ftype = fd.Type
-			break
-		}
-		if fl, ok := n.(*ast.FuncLit); ok {
-			ftype = fl.Type
-			break
-		}
-	}
+	ftype := e.enclosing(f.AST)[call]
 	if ftype == nil || ftype.Params == nil {
 		return ""
 	}
@@ -481,16 +478,11 @@ func isOpenFeatureClient(t types.Type, iclient *types.Interface) bool {
 // that declares an OpenFeature client variable must declare exactly one, and
 // that name must resolve to it at the call (not be shadowed).
 func (e *Env) client(call *ast.CallExpr) (string, bool) {
-	iclient := e.iclient()
 	pos := call.Pos()
 	inner := e.Pkg.Scope().Innermost(pos)
 	for s := inner; s != nil && s != types.Universe; s = s.Parent() {
 		var cands []*types.Var
-		for _, name := range s.Names() {
-			v, ok := s.Lookup(name).(*types.Var)
-			if !ok || v.IsField() || name == "_" || !isOpenFeatureClient(v.Type(), iclient) {
-				continue
-			}
+		for _, v := range e.clientVars(s) {
 			if s != e.Pkg.Scope() && v.Pos() >= pos {
 				continue // declared after the call
 			}
@@ -515,6 +507,29 @@ func (e *Env) client(call *ast.CallExpr) (string, bool) {
 		return cands[0].Name(), true
 	}
 	return "", false
+}
+
+// clientVars returns the OpenFeature client variables declared directly in s,
+// in name order, computed once per scope. Without the cache every call would
+// sort and scan all names of each enclosing scope, the package scope included.
+func (e *Env) clientVars(s *types.Scope) []*types.Var {
+	if vs, ok := e.clients[s]; ok {
+		return vs
+	}
+	iclient := e.iclient()
+	var vs []*types.Var
+	for _, name := range s.Names() {
+		v, ok := s.Lookup(name).(*types.Var)
+		if !ok || v.IsField() || name == "_" || !isOpenFeatureClient(v.Type(), iclient) {
+			continue
+		}
+		vs = append(vs, v)
+	}
+	if e.clients == nil {
+		e.clients = map[*types.Scope][]*types.Var{}
+	}
+	e.clients[s] = vs
+	return vs
 }
 
 // fileAt returns the syntax tree containing pos, or nil.
@@ -569,7 +584,16 @@ func (e *Env) initCycle(v *types.Var, pos token.Pos) bool {
 		return false
 	}
 	var from []types.Object // objects of the top-level declaration holding the call
-	for _, d := range f.Decls {
+	// Top-level declarations are in source order and do not overlap: find the
+	// one holding pos by binary search instead of scanning every declaration
+	// for every call.
+	k, _ := slices.BinarySearchFunc(f.Decls, pos, func(d ast.Decl, p token.Pos) int {
+		if d.End() <= p {
+			return -1
+		}
+		return 1
+	})
+	for _, d := range f.Decls[k:min(k+1, len(f.Decls))] {
 		if d.Pos() > pos || pos >= d.End() {
 			continue
 		}
@@ -666,6 +690,13 @@ func (e *Env) depGraph() map[types.Object][]types.Object {
 
 // iclient finds openfeature.IClient among the package's imports, if loaded.
 func (e *Env) iclient() *types.Interface {
+	if !e.iclientDone {
+		e.iclientDone, e.iclientType = true, e.findIClient()
+	}
+	return e.iclientType
+}
+
+func (e *Env) findIClient() *types.Interface {
 	var found *types.Interface
 	seen := map[*types.Package]bool{}
 	var visit func(p *types.Package)
@@ -730,6 +761,44 @@ type fileFacts struct {
 	// implicit holds the per-clause variables of type switches, which the
 	// compiler counts as used together; they are never treated as removable.
 	implicit map[*types.Var]bool
+}
+
+// enclosing returns the call-to-innermost-enclosing-function map of the file,
+// built with one walk (cached per file) instead of a PathEnclosingInterval
+// search per call. Calls outside any function are absent. The map is keyed by
+// node identity: callers must look up the *ast.CallExpr of the file's own
+// tree, never a copy, or the enclosing function (and its context parameter) is
+// silently lost.
+func (e *Env) enclosing(file *ast.File) map[*ast.CallExpr]*ast.FuncType {
+	if m, ok := e.encl[file]; ok {
+		return m
+	}
+	m := map[*ast.CallExpr]*ast.FuncType{}
+	if e.encl == nil {
+		e.encl = map[*ast.File]map[*ast.CallExpr]*ast.FuncType{}
+	}
+	e.encl[file] = m
+	// stack holds, per open node, the function type in force inside it.
+	stack := []*ast.FuncType{nil}
+	ast.Inspect(file, func(n ast.Node) bool {
+		if n == nil {
+			stack = stack[:len(stack)-1]
+			return true
+		}
+		cur := stack[len(stack)-1]
+		if call, ok := n.(*ast.CallExpr); ok && cur != nil {
+			m[call] = cur
+		}
+		switch n := n.(type) {
+		case *ast.FuncDecl:
+			cur = n.Type
+		case *ast.FuncLit:
+			cur = n.Type
+		}
+		stack = append(stack, cur)
+		return true
+	})
+	return m
 }
 
 // facts computes (once per file) the local-variable use sets.

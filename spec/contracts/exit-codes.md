@@ -27,6 +27,11 @@ flag contract.
 
 - `--max-warnings` defaults to `-1` (unlimited), exactly like ESLint. With the
   default, warnings never fail a run. (An earlier default of 0 is withdrawn.)
+- A file that is not valid UTF-8 gets one `invalid-utf8` message from every
+  enabled fldlint rule, each at its rule's severity
+  ([invalid-utf8.md](invalid-utf8.md)). With the `recommended` preset these are
+  warnings, so they count toward `--max-warnings`: `--max-warnings 0` fails on
+  such a file even if it has no LaunchDarkly calls.
 - Severity is per rule through ESLint flat config (ESLint 9 or 10): `off`, `warn` or
   `error`. The `recommended` preset sets every fldlint rule to `warn`.
 - To gate CI, a team either sets rules to `error`, or passes `--max-warnings 0`.

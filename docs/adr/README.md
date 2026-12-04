@@ -25,3 +25,4 @@ them short. Number sequentially.
 | [010](010-planner-step-order-and-receiver-removal.md) | Planner step order and receiver removal |
 | [011](011-parse-yaml-once-emit-canonical-json.md) | Parse YAML in exactly one place and emit canonical JSON |
 | [012](012-java-formatter-and-static-analysis.md) | Java formatting with Spotless and static analysis with Error Prone |
+| [013](013-js-relative-import-client-proof.md) | JS follows relative imports to prove a client |

@@ -10,10 +10,9 @@ compared exactly.
 
 ```
 e2e/
-  run.mjs                 runner for the JS and Java scenarios
   go/<scenario>/          Go scenarios, run by go/e2e/e2e_test.go
-  js/<scenario>/          JS scenarios, run by e2e/run.mjs js
-  java/<scenario>/        Java scenarios, run by e2e/run.mjs java
+  js/<scenario>/          JS scenarios, run by tools/cmd/e2e (e2e js)
+  java/<scenario>/        Java scenarios, run by tools/cmd/e2e (e2e java)
     scenario.json         the steps (commands, required exit codes, checks)
     project/              the project the tools run on (a scenario may reuse another's with "projectFrom")
     expected/             observed output: <step>.txt, <step>.patch, <step>.csv, <name>.tree/
@@ -23,7 +22,7 @@ Projects reuse files from `spec/fixtures` where they can (the `Before.java`,
 `input.go` and `input.ts` of `aliased-import`, `dynamic-key` and
 `non-ascii-prefix`), so an expectation stays traceable to a shared case.
 
-A runner copies `project/` to a temp directory, runs the steps in order with the
+The runners are `go/e2e/e2e_test.go` (Go scenarios) and `tools/cmd/e2e`, a standard-library Go program in the `tools/` module (`tools/internal/e2erun`; JS and Java scenarios, reached through the `e2e:js`, `e2e:java` and `e2e:update` tasks, which build it). A runner copies `project/` to a temp directory, runs the steps in order with the
 real tools, and compares. Nothing is written back to `project/`.
 
 ## Running
@@ -38,9 +37,22 @@ real tools, and compares. Nothing is written back to `project/`.
 
 `task e2e:js -- --only mixed` and `task e2e:java -- --only edge` run one
 scenario. The JS and Java scenarios run in the `e2e` CI job, which is gated by
-the changed-paths classifier (`.github/scripts/classify-changes.sh`): a change
+the changed-paths classifier (`task ci:classify`): a change
 under `e2e/js` or `e2e/java` turns on the `js` or `java` flag, one under `e2e/go`
-turns on `go`, and any other file under `e2e/` turns on both `js` and `java`.
+turns on `go`, and any other file under `e2e/`, or a change to the runner itself (`tools/cmd/e2e`, `tools/internal/e2erun`), turns on both `js` and `java`. The `fingerprints` tool and the baseline file are produced by `@fldlint/core` through `node`, so the JS build (`js/packages/core/dist`) must exist, which `task e2e:js` ensures.
+
+## Runners and shared code
+
+The Go scenarios (`go/e2e/e2e_test.go`, in the `go/` module) and the JS and
+Java scenarios (`tools/internal/e2erun`, in the `tools/` module) use separate
+runners, because the `go/` module cannot import `tools/` without a cross-module
+dependency. They duplicate the tree comparison and recording, the
+`scenario.json` parsing and step fields, the orphan sweep, and the
+`$ cmd / exit / --- stdout / --- stderr` recording with `<tmp>` normalisation.
+Two ways to share them later: move the language-independent core into a package
+or module both import, or move the Go scenario driver into `tools/` as another
+language of the same command (which changes how `task go:test` covers the Go
+scenarios, so it is a separate change).
 
 ## Scenarios
 
@@ -50,16 +62,17 @@ turns on `go`, and any other file under `e2e/` turns on both `js` and `java`.
 | Go | `mixed-vet-fix`, `mixed-go-fix` | The same rewrite through `go vet -fix` and `go fix`, compiling, idempotent |
 | Go | `mixed-fingerprints` | Two runs give identical SARIF; an edit to unrelated lines moves positions but not fingerprints; the shared baseline marks every result `unchanged` |
 | Go | `broken-build`, `syntax-error`, `invalid-utf8` | A package that does not compile or parse before the run: the error is reported, the other package is still fixed, the broken file is untouched and the build is no worse |
-| Go | `encoding` | BOM, CRLF, a very long line with non-ASCII text before the call |
+| Go | `encoding` | BOM, CRLF, a very long line with non-ASCII text before the call. The BOM and CRLF files are reported `[no-fix: encoding]` and left byte-identical (a documented limitation, see below); the long-line file is fixed |
 | Go | `symlinks` | A symlinked file in a package and a symlinked directory |
 | JS | `mixed` | An npm workspace with TypeScript project references; `eslint` (exit 0), `--max-warnings 0` (exit 1), `--fix-dry-run`, `--fix`, `--fix` again; clients created in another file or package |
 | JS | `mixed-codemod` | The same rewrite through `npx codemod`, then again with nothing to change |
+| JS | `edge-codemod` | The codemod through `npx codemod` on the `edge` project: the host itself rejects the invalid-UTF-8 file (its read error is recorded) and leaves it untouched, the other files are processed |
 | JS | `mixed-fingerprints` | Fingerprints computed with `@fldlint/core` are stable across runs and unrelated edits; the shared baseline |
-| JS | `edge` | BOM, CRLF, long line, a syntax error, invalid UTF-8, a symlinked file and directory |
+| JS | `edge` | BOM, CRLF, long line, a syntax error, invalid UTF-8 (skipped, reported, left unchanged; see `spec/contracts/invalid-utf8.md`), a symlinked file and directory |
 | Java | `multi-module` | A three-module Maven build; `rewrite:dryRun` (patch and `LaunchDarklyUsage` datatable), `-DfailOnDryRunResults=true` (exit 1), `rewrite:run`, `mvn compile` after the run, the run again, a clean dry run |
 | Java | `multi-module-fingerprints` | Datatable fingerprints are stable across runs and unrelated edits |
 | Java | `edge` | CRLF and a very long line with non-ASCII text, with a compile after the run |
-| Java | `unbuildable` | BOM, invalid UTF-8 and a syntax error in a project that does not compile; the no-fork goals process the parseable files and report the other |
+| Java | `unbuildable` | BOM, invalid UTF-8 and a syntax error in a project that does not compile; the no-fork goals process the parseable files, skip the invalid-UTF-8 file untouched and report the syntax error |
 
 Not covered, with the reason:
 
@@ -83,12 +96,25 @@ Some expected files record what the tools do today even though it is wrong.
 Each is tracked in an issue; when one is fixed, run `task e2e:update` and
 review the diff.
 
-| Issue | Behaviour | Where it is recorded |
-|-------|-----------|----------------------|
-| #98 | Go `-fix` drops a UTF-8 BOM and rewrites CRLF as LF | `e2e/go/encoding/expected/fixed.tree/bom/bom.go`, `.../crlf/crlf.go` |
-| #99 | JS and Java replace an invalid UTF-8 byte with U+FFFD in the fixed file | `e2e/js/edge/expected/fixed.tree/src/latin1.ts`, `e2e/java/unbuildable/expected/fixed.tree/src/main/java/e2e/edge/Latin1.java` and `e2e/java/unbuildable/expected/dry-run.patch` |
-| #100 | Java inserts LF-terminated lines into a CRLF file (mixed endings) | `e2e/java/edge/expected/fixed.tree/src/main/java/e2e/edge/Crlf.java` |
-| #101 | JS does not report a client imported from another file or package | `e2e/js/mixed/expected/eslint.txt` (no finding for `beta.ts` and `local.ts`) |
+None at the moment.
+
+### Documented limitation: clients imported by package name (JS)
+
+JS follows only relative imports to prove a client defined in another file
+([ADR 013](adr/013-js-relative-import-client-proof.md)). A client imported by
+package name (the `@e2e/lib` import in `e2e/js/mixed`'s `beta.ts`) is not
+proven, so that call gets no finding; Go and Java resolve it with type
+information. Recorded in `e2e/js/mixed/expected/eslint.txt`.
+
+### Documented limitation: files with a BOM or CR get no fix (Go)
+
+The x/tools fix driver behind `fldlint -fix`, `go vet -fix` and `go fix`
+gofmts the whole file after applying the edits
+([`driverutil.ApplyFixes`](https://github.com/golang/tools/blob/v0.53.0/internal/analysis/driverutil/fix.go)),
+which drops a UTF-8 BOM and rewrites every line ending as LF. A fix would then
+change lines it did not rewrite, so the Go analyzer reports a finding in such a
+file with `[no-fix: encoding]` and offers no fix. JS and Java have no such
+step. Recorded in `e2e/go/encoding/expected/`.
 
 ## Scenario format
 
@@ -120,7 +146,7 @@ The fields of a step:
 | `contains` | Substrings the output must contain |
 | `noRecord` | Do not record the output (Maven console output, `go fix` output that varies by Go version) |
 | `sortLines` | Sort output lines before recording (parallel tools) |
-| `scrub` | JS and Java runner: `[[regex, replacement]]` applied to the output (ids, durations) |
+| `scrub` | JS and Java runner: `[[regex, replacement]]` applied to the output (ids, durations); the regexp follows Go (RE2) semantics, not JavaScript's: no lookaround or backreferences, `.` matches `\r` and is rune-based, `\s` and `\w` are ASCII-only, `(?m)` is accepted, and an empty match right after a match is skipped; the replacement understands `$1`, `$&` and `$$` |
 | `sameOutputAs`, `sameFingerprintsAs` | Require the output, or the set of fingerprints, to equal an earlier step's |
 | `writeBaseline` | Build the shared baseline file from an earlier step's fingerprints, record it, and make it available as `{baseline}` |
 | `patch` (Java) | Record this file (`target/rewrite/rewrite.patch`) as `expected/<name>.patch`, minus its `index` lines |

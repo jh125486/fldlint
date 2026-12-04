@@ -19,6 +19,11 @@ Once published: `npx codemod @fldlint/launchdarkly-to-openfeature`.
 - `--dry-run` previews; `--allow-dirty` is needed outside a clean Git tree.
 - JS and TS files are processed (`.ts .mts .cts .js .mjs .cjs .tsx .jsx`); `node_modules`, `dist` and `.d.ts` are skipped.
 - The legacy `launchdarkly-node-server-sdk` package is never rewritten (core rule).
+- A client imported through a relative specifier is proven from the module it names,
+  read from disk, like the ESLint plugin does ([ADR 013](../../../docs/adr/013-js-relative-import-client-proof.md)).
+  Package-name imports and `tsconfig` paths are not followed. VERIFIED with
+  `codemod@1.18.7`: the JSSG runtime lets a transform read other files (`fs`, `path`),
+  with or without `--allow-fs`. Each run reads current files, so there is no cache to go stale.
 
 ## Safety model
 

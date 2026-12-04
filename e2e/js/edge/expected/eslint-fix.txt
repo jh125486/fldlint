@@ -2,8 +2,22 @@ $ eslint --fix .
 exit: 1
 --- stdout
 
+<tmp>/project/src/latin1.ts
+  1:1  warning  File is not valid UTF-8; not analyzed, left unchanged [file: invalid-utf8]  fldlint/bool-variation
+  1:1  warning  File is not valid UTF-8; not analyzed, left unchanged [file: invalid-utf8]  fldlint/string-variation
+  1:1  warning  File is not valid UTF-8; not analyzed, left unchanged [file: invalid-utf8]  fldlint/number-variation
+  1:1  warning  File is not valid UTF-8; not analyzed, left unchanged [file: invalid-utf8]  fldlint/json-variation
+  1:1  warning  File is not valid UTF-8; not analyzed, left unchanged [file: invalid-utf8]  fldlint/variation
+  1:1  warning  File is not valid UTF-8; not analyzed, left unchanged [file: invalid-utf8]  fldlint/migration-variation
+  1:1  warning  File is not valid UTF-8; not analyzed, left unchanged [file: invalid-utf8]  fldlint/bool-variation-detail
+  1:1  warning  File is not valid UTF-8; not analyzed, left unchanged [file: invalid-utf8]  fldlint/string-variation-detail
+  1:1  warning  File is not valid UTF-8; not analyzed, left unchanged [file: invalid-utf8]  fldlint/number-variation-detail
+  1:1  warning  File is not valid UTF-8; not analyzed, left unchanged [file: invalid-utf8]  fldlint/json-variation-detail
+  1:1  warning  File is not valid UTF-8; not analyzed, left unchanged [file: invalid-utf8]  fldlint/variation-detail
+  1:1  warning  File is not valid UTF-8; not analyzed, left unchanged [file: invalid-utf8]  fldlint/all-flags-state
+
 <tmp>/project/src/syntax.ts
   12:0  error  Parsing error: '}' expected
 
-✖ 1 problem (1 error, 0 warnings)
+✖ 13 problems (1 error, 12 warnings)
 

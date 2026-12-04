@@ -1,0 +1,4 @@
+panic: boom
+goroutine 1 [running]:
+--- PASS: TestAnalyzerScaling/one_function (0.5s)
+FAIL	pkg [build failed]

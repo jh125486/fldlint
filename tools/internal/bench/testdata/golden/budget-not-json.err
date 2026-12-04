@@ -1,0 +1,3 @@
+jq: parse error: Invalid numeric literal at line 2, column 0
+bench:budget: jq failed on tools/internal/bench/testdata/reports/not-json.json
+task: Failed to run task "bench:budget": exit status 1

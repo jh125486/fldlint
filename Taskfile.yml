@@ -11,6 +11,8 @@ vars:
   # Pinned workflow linters; CI and local both run these exact versions.
   ACTIONLINT: github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
   ZIZMOR: zizmor@1.33.1
+  # Pinned; must match docs/releasing.md and release-please-config.json (the releasecheck tests in tools/ check).
+  RELEASE_PLEASE: release-please@17.6.0
 
 tasks:
   default:
@@ -38,10 +40,12 @@ tasks:
       - task: parity
 
   check:go:
-    desc: Go lint and race tests (including the golangci plugin module)
+    desc: Go lint and race tests (including the golangci plugin module and the tools module)
     cmds:
       - task: go:lint
       - task: go:test
+      - task: tools:lint
+      - task: tools:test
       - task: go:plugin-test
       - task: corpus:selftest:go
 
@@ -138,10 +142,65 @@ tasks:
       - cd go && go test -race $(go list ./... | grep -v '/e2e$')
       - cd go && go test -race -count=1 ./e2e
 
+  go:fuzz:
+    desc: Fuzz every Go Fuzz target for FUZZTIME (default 60s), one go test -fuzz invocation per target per package; targets are discovered from the *_test.go files. Scheduled only (fuzz.yml), never a PR gate; a failing input is copied to tmp/fuzz/failing and listed in tmp/fuzz/summary.md. FUZZ_ONLY=<Target> limits it to one target
+    cmds:
+      - |
+        set -u
+        fuzztime="${FUZZTIME:-60s}"
+        rm -rf tmp/fuzz; mkdir -p tmp/fuzz/failing
+        targets=$(grep -rHE --include='*_test.go' '^func Fuzz[A-Za-z0-9_]*\(' go | sed -E -e 's|^go/[^/]+_test\.go:func (Fuzz[A-Za-z0-9_]*)\(.*|.:\1|' -e 's|^go/(.*)/[^/]+_test\.go:func (Fuzz[A-Za-z0-9_]*)\(.*|\1:\2|' | sort -u)
+        [ -n "$targets" ] || { echo "go:fuzz: no Fuzz targets found" >&2; exit 1; }
+        {
+          echo "### Go fuzzing ($fuzztime per target)"
+          echo
+          echo "| Package | Target | Result |"
+          echo "|---------|--------|--------|"
+        } > tmp/fuzz/summary.md
+        failed=0
+        ran=0
+        for entry in $targets; do
+          pkg=${entry%%:*}; tgt=${entry##*:}
+          if [ -n "${FUZZ_ONLY:-}" ] && [ "$tgt" != "$FUZZ_ONLY" ]; then continue; fi
+          ran=$((ran + 1))
+          echo "== $tgt ($pkg), $fuzztime"
+          if (cd go && go test -run='^$' -fuzz="^$tgt\$" -fuzztime="$fuzztime" "./$pkg") > "tmp/fuzz/$tgt.log" 2>&1; then
+            echo "| \`$pkg\` | \`$tgt\` | ok |" >> tmp/fuzz/summary.md
+          else
+            failed=1
+            echo "| \`$pkg\` | \`$tgt\` | **FAILED** (see tmp/fuzz/$tgt.log) |" >> tmp/fuzz/summary.md
+            tail -n 40 "tmp/fuzz/$tgt.log"
+          fi
+        done
+        if [ "$ran" = 0 ]; then echo "go:fuzz: no target matches FUZZ_ONLY=${FUZZ_ONLY:-}" >&2; exit 1; fi
+        # A failing input is minimised into go/<pkg>/testdata/fuzz/<Target>/ as a new,
+        # untracked file; keep those as the artifact, and list them.
+        for f in $(git ls-files --others --exclude-standard -- go | grep '/testdata/fuzz/' || true); do
+          mkdir -p "tmp/fuzz/failing/$(dirname "$f")"; cp "$f" "tmp/fuzz/failing/$f"
+          echo "new fuzz input: $f"
+        done
+        n=$(find tmp/fuzz/failing -type f | wc -l | tr -d ' ')
+        if [ "$n" != 0 ]; then
+          { echo; echo "$n failing input(s) saved (artifact fuzz-result, tmp/fuzz/failing). Add them under the same path in testdata/fuzz with a fix:"; echo; (cd tmp/fuzz/failing && find . -type f | sed 's|^\./|- |'); } >> tmp/fuzz/summary.md
+        fi
+        cat tmp/fuzz/summary.md
+        if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then cat tmp/fuzz/summary.md >> "$GITHUB_STEP_SUMMARY"; fi
+        exit "$failed"
+
   go:lint:
     desc: Run golangci-lint (pinned v2.15.0 via go run)
     cmds:
       - cd go && go run {{.GOLANGCI_LINT}} run ./...
+
+  tools:test:
+    desc: Run the repository tooling tests (separate module tools/) with the race detector; the release-config ESLint check needs the js dependencies and skips without them
+    cmds:
+      - cd tools && go test -race -count=1 ./...
+
+  tools:lint:
+    desc: Run golangci-lint (pinned via go run) on the repository tooling module, tools/
+    cmds:
+      - cd tools && go run {{.GOLANGCI_LINT}} run ./...
 
   go:plugin-test:
     desc: Lint, vet and test the golangci-lint module plugin (separate module go/golangci); fails if its stubs drift from the analyzer's
@@ -238,16 +297,19 @@ tasks:
     deps: [js:install]
     cmds:
       - cd js && npm run build --silent
-      - node e2e/run.mjs js {{.CLI_ARGS}}
+      - task: e2e:run
+        vars: {RUNNER_ARGS: "js {{.CLI_ARGS}}"}
 
   e2e:java:
     desc: Java end-to-end scenarios (e2e/java, rewrite-maven-plugin on multi-module and edge projects; installs a local snapshot first; FLDLINT_SKIP_JAVA=1 skips). Not part of 'task check'; CI runs it in the e2e job
     cmds:
-      - |
-        if [ "$FLDLINT_SKIP_JAVA" = "1" ]; then echo "e2e:java skipped (FLDLINT_SKIP_JAVA=1)"; exit 0; fi
-        set -e
-        (cd java && ./mvnw -B -q -DskipTests install)
-        node e2e/run.mjs java {{.CLI_ARGS}}
+      - cmd: echo "e2e:java skipped (FLDLINT_SKIP_JAVA=1)"
+        if: test "$FLDLINT_SKIP_JAVA" = "1"
+      - cmd: cd java && ./mvnw -B -q -DskipTests install
+        if: test "$FLDLINT_SKIP_JAVA" != "1"
+      - task: e2e:run
+        vars: {RUNNER_ARGS: "java {{.CLI_ARGS}}"}
+        if: test "$FLDLINT_SKIP_JAVA" != "1"
 
   e2e:
     desc: All end-to-end scenarios (e2e:go, e2e:js, e2e:java)
@@ -262,61 +324,136 @@ tasks:
     cmds:
       - cd go && go test -count=1 ./e2e -run TestE2E -update
       - cd js && npm run build --silent
-      - node e2e/run.mjs js --update
+      - task: e2e:run
+        vars: {RUNNER_ARGS: "js --update"}
+      - cmd: 'echo "e2e:update: java skipped (FLDLINT_SKIP_JAVA=1)"'
+        if: test "$FLDLINT_SKIP_JAVA" = "1"
+      - cmd: cd java && ./mvnw -B -q -DskipTests install
+        if: test "$FLDLINT_SKIP_JAVA" != "1"
+      - task: e2e:run
+        vars: {RUNNER_ARGS: "java --update"}
+        if: test "$FLDLINT_SKIP_JAVA" != "1"
+
+  e2e:run:
+    desc: Build and run the JS and Java scenario runner (tools/cmd/e2e) from the repository root; used by e2e:js, e2e:java and e2e:update
+    internal: true
+    cmds:
       - |
-        if [ "$FLDLINT_SKIP_JAVA" = "1" ]; then echo "e2e:update: java skipped (FLDLINT_SKIP_JAVA=1)"; exit 0; fi
-        set -e
-        (cd java && ./mvnw -B -q -DskipTests install)
-        node e2e/run.mjs java --update
+        set -eu
+        # The runner works from the repository root, so build it outside the tree first.
+        bin=$(mktemp -d)
+        trap 'rm -rf "$bin"' EXIT
+        go build -C tools -o "$bin/e2e" ./cmd/e2e
+        "$bin/e2e" {{.RUNNER_ARGS}}
+
+  verifiers:build:
+    desc: Build the Dependabot auto-merge verifiers (tools/cmd/verify-pr-commits and verify-action-pins) into tmp/bin, reproducibly and offline (no dependencies, no toolchain download). The build-verifier job of dependabot-auto-merge.yml runs this from the pull request's base commit
+    env:
+      CGO_ENABLED: "0"
+      GOTOOLCHAIN: local
+      GOFLAGS: -mod=readonly
+      GOWORK: "off"
+      GOENV: "off"
+    cmds:
+      - go build -C tools -trimpath -buildvcs=false -o ../tmp/bin/verify-pr-commits ./cmd/verify-pr-commits
+      - go build -C tools -trimpath -buildvcs=false -o ../tmp/bin/verify-action-pins ./cmd/verify-action-pins
+
+  corpus:build:
+    internal: true
+    run: once
+    desc: Build the corpus runner (tools/cmd/corpus) into tmp/bin/corpus. Skipped when the binary is newer than its sources, so the weekly workflow compiles it once, before any third-party code runs, and never again after
+    method: timestamp
+    sources:
+      - tools/go.mod
+      - tools/cmd/corpus/*.go
+      - tools/internal/corpus/*.go
+    generates:
+      - tmp/bin/corpus
+    cmds:
+      - go build -C tools -o ../tmp/bin/corpus ./cmd/corpus
 
   corpus:
     desc: Real-repo corpus (spec/corpus.json; needs network, git, Go, Node, JDK 21), read-only dry runs, fixes applied in temp copies only, then compare with spec/corpus-snapshot.json. Not part of 'task check'. Extra args go to the runner, e.g. 'task corpus -- --only hello-go'
-    deps: [js:install]
+    deps: [js:install, corpus:build]
     cmds:
-      - node scripts/corpus/run.mjs run --out tmp/corpus/result.json {{.CLI_ARGS}}
-      - node scripts/corpus/run.mjs compare tmp/corpus/result.json
+      - tmp/bin/corpus run --out tmp/corpus/result.json {{.CLI_ARGS}}
+      - tmp/bin/corpus compare tmp/corpus/result.json
+
+  corpus:run:
+    desc: Run the corpus and write tmp/corpus/result.json without comparing (the weekly workflow's run step; extra args after --)
+    deps: [corpus:build]
+    cmds:
+      - tmp/bin/corpus run --out tmp/corpus/result.json {{.CLI_ARGS}}
+
+  corpus:summary:
+    desc: Print the markdown summary of tmp/corpus/result.json against the snapshot; silent so stdout is only the summary ('task corpus:summary >> "$GITHUB_STEP_SUMMARY"')
+    silent: true
+    deps: [corpus:build]
+    cmds:
+      - tmp/bin/corpus summary tmp/corpus/result.json
+
+  corpus:compare:
+    desc: Compare tmp/corpus/result.json with spec/corpus-snapshot.json; exits non-zero on a regression
+    deps: [corpus:build]
+    cmds:
+      - tmp/bin/corpus compare tmp/corpus/result.json
+
+  corpus:ci:
+    deps: [js:install]
+    desc: Run the corpus, then summary, then compare, as the weekly workflow does (compare still runs after a failed run; the exit code is non-zero if either failed). The summary goes to $GITHUB_STEP_SUMMARY when set, else stdout. Removes a stale tmp/corpus/result.json first; installs the JS prerequisites first (corpus:run does not, the workflow runs npm ci itself)
+    cmds:
+      - |
+        status=0
+        rm -f tmp/corpus/result.json
+        task corpus:run -- {{.CLI_ARGS}} || status=$?
+        task corpus:summary >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}" || status=$?
+        task corpus:compare || status=$?
+        exit "$status"
 
   corpus:js:
     desc: Corpus, JS repos only (extra args after --, e.g. --only hello-node-server)
-    deps: [js:install]
+    deps: [js:install, corpus:build]
     cmds:
-      - node scripts/corpus/run.mjs run --lang js --out tmp/corpus/result.json {{.CLI_ARGS}}
-      - node scripts/corpus/run.mjs compare tmp/corpus/result.json
+      - tmp/bin/corpus run --lang js --out tmp/corpus/result.json {{.CLI_ARGS}}
+      - tmp/bin/corpus compare tmp/corpus/result.json
 
   corpus:go:
     desc: Corpus, Go repos only, including weaviate (about 1 GB); narrow with 'task corpus:go -- --only hello-go,ld-sample-app-go'
+    deps: [corpus:build]
     cmds:
-      - node scripts/corpus/run.mjs run --lang go --out tmp/corpus/result.json {{.CLI_ARGS}}
-      - node scripts/corpus/run.mjs compare tmp/corpus/result.json
+      - tmp/bin/corpus run --lang go --out tmp/corpus/result.json {{.CLI_ARGS}}
+      - tmp/bin/corpus compare tmp/corpus/result.json
 
   corpus:java:
     desc: Corpus, Java repos only (JDK 21; extra args after --, e.g. --only ld-sample-app-java)
+    deps: [corpus:build]
     cmds:
-      - node scripts/corpus/run.mjs run --lang java --out tmp/corpus/result.json {{.CLI_ARGS}}
-      - node scripts/corpus/run.mjs compare tmp/corpus/result.json
+      - tmp/bin/corpus run --lang java --out tmp/corpus/result.json {{.CLI_ARGS}}
+      - tmp/bin/corpus compare tmp/corpus/result.json
 
   corpus:test:
-    desc: Unit tests of the corpus pass/fail logic and child-environment allowlist (node:test, offline)
+    desc: Unit tests of the corpus pass/fail logic, child-environment allowlist and process handling (Go, offline; tools:test runs them too, with the race detector)
     cmds:
-      - node --test scripts/corpus/*.test.mjs
+      - cd tools && go test -count=1 ./internal/corpus/
 
   corpus:selftest:
     desc: Run the corpus apply-fix-then-build path on local fixture projects (Go offline with SDK stubs, JS via npm, Java via Maven; needs network or warm caches, about 40s). Not part of 'task check' except the offline Go case (corpus:selftest:go)
-    deps: [js:install]
+    deps: [js:install, corpus:build]
     cmds:
-      - node scripts/corpus/run.mjs selftest
+      - tmp/bin/corpus selftest
 
   corpus:selftest:go:
     desc: Corpus self-test, Go case only (offline, about 2s); part of check:go
+    deps: [corpus:build]
     cmds:
-      - node scripts/corpus/run.mjs selftest --lang go
+      - tmp/bin/corpus selftest --lang go
 
   corpus:update:
     desc: Re-run the whole corpus and rewrite spec/corpus-snapshot.json (review the diff; a rewrite-count rise needs a fixture)
-    deps: [js:install]
+    deps: [js:install, corpus:build]
     cmds:
-      - node scripts/corpus/run.mjs run --out tmp/corpus/result.json
-      - node scripts/corpus/run.mjs snapshot tmp/corpus/result.json
+      - tmp/bin/corpus run --out tmp/corpus/result.json
+      - tmp/bin/corpus snapshot tmp/corpus/result.json
 
   bench:
     desc: All benchmarks (Go, JS, Java; Java skips without a JDK or with FLDLINT_SKIP_JAVA=1), one report in tmp/bench/report.json. Never a PR gate and not part of 'task check'; takes several minutes
@@ -324,46 +461,416 @@ tasks:
       - task: bench:go
       - task: bench:js
       - task: bench:java
-      - node scripts/bench/run.mjs report
+      - task: bench:report
+
+  bench:tool:
+    desc: Internal, build and run the benchmark tool (tools/cmd/bench) from the repository root with the subcommand in ARGS
+    internal: true
+    cmds:
+      - |
+        set -eu
+        # The tool runs from the repository root, so build it outside the tree first.
+        bin=$(mktemp -d)
+        trap 'rm -rf "$bin"' EXIT
+        go build -C tools -o "$bin/bench" ./cmd/bench
+        "$bin/bench" {{.ARGS}}
 
   bench:go:
     desc: Go benchmarks (detect.Site, planner, whole-package analyzer at 1 to 1000 calls, SARIF conversion) with -benchmem, plus the linear-scaling guards; writes tmp/bench/go.json. BENCHTIME=200x shortens it
     cmds:
-      - node scripts/bench/run.mjs go
+      - task: bench:tool
+        vars: { ARGS: go }
 
   bench:js:
-    desc: JS benchmarks (core analyze/rewrite, ESLint with the whole plugin on 1000 generated files, the codemod); writes tmp/bench/js.json
+    desc: JS benchmarks (core analyze/rewrite, ESLint with the whole plugin on 1000 generated files, the codemod; the workload is js/bench/js.mjs); writes tmp/bench/js.json
     deps: [js:install]
     cmds:
       - cd js && npm run build --silent
-      - node scripts/bench/run.mjs js
+      - task: bench:tool
+        vars: { ARGS: js }
 
   bench:java:
     desc: Java harness (planner, binding proof, recipe run) and rewrite:dryRun on java/smoke; writes tmp/bench/java.json (FLDLINT_SKIP_JAVA=1 skips)
     cmds:
-      - node scripts/bench/run.mjs java
+      - task: bench:tool
+        vars: { ARGS: java }
 
   bench:report:
-    desc: Merge the per-language results already in tmp/bench into tmp/bench/report.json
+    desc: Merge the per-language results already in tmp/bench into tmp/bench/report.json (BENCH_STRICT=1 fails when a scaling guard is red)
     cmds:
-      - node scripts/bench/run.mjs report
+      - task: bench:tool
+        vars: { ARGS: report }
 
   bench:compare:
     desc: Compare two reports, 'task bench:compare -- before.json after.json' (after/before above 1 is slower)
     cmds:
-      - node scripts/bench/compare.mjs {{.CLI_ARGS}}
+      - task: bench:tool
+        vars: { ARGS: "compare {{.CLI_ARGS}}" }
+
+  bench:budget:
+    desc: Compare a bench report (REPORT, default tmp/bench/report.json) with the budgets in scripts/bench/budgets.json (BENCH_TOLERANCE overrides the file's factor) and print a Markdown summary, also to $GITHUB_STEP_SUMMARY. Informational, it never fails on a slow result, so it can never gate a PR
+    cmds:
+      - task: bench:tool
+        vars: { ARGS: budget }
 
   bench:test:
-    desc: Unit tests of the benchmark report helpers (node:test, offline)
+    desc: Unit tests of the benchmark tool (tools/internal/bench; offline, with the race detector)
     cmds:
-      - node --test scripts/bench/*.test.mjs
+      - cd tools && go test -race -count=1 ./internal/bench/...
+
+  conformance:js:
+    desc: Report mode, JS fixture conformance (core, eslint-plugin, codemod; vitest tap-flat), one run per package, as 'result js <case> <pass|fail|skip>' lines in tmp/conformance/js.txt and 'status <package> <exit code> <result lines>' lines in js.status. Never fails itself, conformance:check does
+    deps: [js:install]
+    cmds:
+      - mkdir -p tmp/conformance
+      - cd js && npm run build --silent
+      - |
+        set -u
+        d=tmp/conformance
+        : > $d/js.txt; : > $d/js.status
+        for p in @fldlint/core eslint-plugin-fldlint @fldlint/codemod; do
+          f=$d/js-$(echo "$p" | tr -c 'A-Za-z0-9\n' '-').tap
+          rc=0
+          (cd js && npm test --silent -w "$p" -- conformance codemod --reporter=tap-flat) > "$f" 2>&1 || rc=$?
+          # A fixture line reads '<ok|not ok> N - <file> > ... > fixtures/<rule>/<id>/case.yaml[ [parser]] > <title>[ # SKIP]'.
+          n=$(grep -E '^(not )?ok [0-9]+ - .* > fixtures/[^ ]+/case\.yaml' "$f" |
+            sed -E 's#^(not ok|ok) .* > fixtures/([^ ]+)/case\.yaml.*$#\1 \2 &#' |
+            awk '{ s = ($1 == "not") ? "fail" : ($0 ~ /# SKIP/ ? "skip" : "pass"); id = ($1 == "not") ? $3 : $2; print "result js " id " " s }' | tee -a $d/js.txt | wc -l | tr -d ' ')
+          echo "status js:$p $rc $n" >> $d/js.status
+        done
+        cat $d/js.status
+
+  conformance:go:
+    desc: Report mode, Go fixture conformance (go/conformance TestConformance, go test -v) as 'result go <case> <pass|fail|skip>' lines in tmp/conformance/go.txt and a 'status' line in go.status. Never fails itself, conformance:check does
+    cmds:
+      - mkdir -p tmp/conformance
+      - |
+        set -u
+        d=tmp/conformance
+        rc=0
+        (cd go && go test -count=1 -v -run 'TestConformance$' ./conformance) > $d/go.log 2>&1 || rc=$?
+        sed -nE 's#^ *--- (PASS|FAIL|SKIP): TestConformance/([^ ]+) .*#\1 \2#p' $d/go.log |
+          awk '{ print "result go " $2 " " tolower($1) }' > $d/go.txt
+        echo "status go $rc $(wc -l < $d/go.txt | tr -d ' ')" > $d/go.status
+        cat $d/go.status
+
+  conformance:java:
+    desc: Report mode, Java fixture conformance (ConformanceTest prints 'conformance-case java <case> <status>' lines) as 'result java <case> <pass|fail|skip>' lines in tmp/conformance/java.txt and a 'status' line in java.status (JDK 21; FLDLINT_SKIP_JAVA=1 skips and writes none). Never fails itself, conformance:check does
+    cmds:
+      - mkdir -p tmp/conformance
+      - |
+        set -u
+        d=tmp/conformance
+        : > $d/java.txt; : > $d/java.status
+        if [ "${FLDLINT_SKIP_JAVA:-}" = "1" ]; then echo "conformance:java skipped (FLDLINT_SKIP_JAVA=1)"; exit 0; fi
+        rc=0
+        (cd java && ./mvnw -B -q test -Dtest=ConformanceTest) > $d/java.log 2>&1 || rc=$?
+        sed -nE 's#^conformance-case java ([^ ]+) ([a-z]+)$#result java \1 \2#p' $d/java.log > $d/java.txt
+        echo "status java $rc $(wc -l < $d/java.txt | tr -d ' ')" > $d/java.status
+        cat $d/java.status
+
+  conformance:matrix:
+    desc: Run all three language harnesses in report mode (all always run, in sequence), write tmp/conformance/conformance.json (one object per case with js, go and java, each pass, fail, pending or n/a) and summary.md (for $GITHUB_STEP_SUMMARY), then fail if any harness exited non-zero, produced no results, or ran a case the spec marks n/a. n/a = no expect.<lang> in spec.json; pending = expected but the harness did not run it or skipped it. See also conformance:gate
+    cmds:
+      - task: conformance:js
+      - task: conformance:go
+      - task: conformance:java
+      - task: conformance:merge
+      - task: conformance:check
+
+  conformance:merge:
+    desc: Merge tmp/conformance/{js,go,java}.txt with the case list and the per-language expectations of spec/generated/spec.json (needs jq) into conformance.json and summary.md. Exits non-zero if a harness passed or failed a case the spec marks n/a for it
+    cmds:
+      - |
+        set -e
+        d=tmp/conformance
+        {
+          jq -r '.cases[] | "case \(.path)"' spec/generated/spec.json | LC_ALL=C sort
+          jq -r '.cases[] | .path as $p | .case.expect | keys[] | "expect \(.) \($p)"' spec/generated/spec.json
+          cat $d/js.txt $d/go.txt $d/java.txt
+        } > $d/raw.txt
+        awk -v json=$d/conformance.json -v md=$d/summary.md '
+          $1 == "case"   { ids[++n] = $2 }
+          $1 == "expect" { want[$2, $3] = 1 }
+          $1 == "result" { k = $2 SUBSEP $3; if ($4 == "fail") bad[k] = 1; else if ($4 == "pass") ok[k] = 1 }
+          END {
+            split("js go java", L, " ")
+            print "{" > json
+            print "| case | js | go | java |\n| --- | --- | --- | --- |" > md
+            for (i = 1; i <= n; i++) {
+              id = ids[i]; row = "| " id " |"; obj = ""
+              for (j = 1; j <= 3; j++) {
+                l = L[j]; k = l SUBSEP id
+                if (!((l, id) in want)) {
+                  s = "n/a"
+                  if ((k in bad) || (k in ok)) { print "conformance:merge: " l " ran " id " but the spec has no expect." l > "/dev/stderr"; err = 1 }
+                }
+                else if (k in bad) s = "fail"
+                else if (k in ok) s = "pass"
+                else s = "pending"
+                cnt[l, s]++
+                obj = obj (j > 1 ? ", " : "") "\"" l "\": \"" s "\""
+                row = row " " s " |"
+              }
+              print "  \"" id "\": {" obj "}" (i < n ? "," : "") > json
+              print row > md
+            }
+            print "}" > json
+            tot = "| **total** |"
+            for (j = 1; j <= 3; j++) {
+              l = L[j]
+              tot = tot " " cnt[l, "pass"] + 0 " pass, " cnt[l, "fail"] + 0 " fail, " cnt[l, "pending"] + 0 " pending, " cnt[l, "n/a"] + 0 " n/a |"
+            }
+            print tot > md
+            exit err
+          }' $d/raw.txt
+        echo "conformance:merge: wrote $d/conformance.json and $d/summary.md"
+        tail -1 $d/summary.md
+
+  conformance:check:
+    desc: Fail if any harness run recorded in tmp/conformance/*.status exited non-zero or produced no result lines (a missing or empty status means the harness did not run)
+    cmds:
+      - |
+        set -eu
+        cat tmp/conformance/js.status tmp/conformance/go.status tmp/conformance/java.status |
+          awk '$3 != 0 { print "conformance:check: " $2 " exited " $3 > "/dev/stderr"; bad = 1 } $4 == 0 { print "conformance:check: " $2 " produced no results" > "/dev/stderr"; bad = 1 } { n++ } END { if (n == 0) { print "conformance:check: no harness ran" > "/dev/stderr"; bad = 1 } exit bad }'
+
+  conformance:gate:
+    desc: Engine-complete gate. Fails if any case is pending or fail for a language in FLDLINT_ENGINES (comma list, e.g. FLDLINT_ENGINES=js,go,java; unset or empty gates nothing). Run after conformance:matrix
+    cmds:
+      - |
+        set -e
+        rc=0
+        for l in $(echo "$FLDLINT_ENGINES" | tr ',' ' '); do
+          case "$l" in js|go|java) ;; *) echo "conformance:gate: unknown engine '$l' in FLDLINT_ENGINES" >&2; exit 1;; esac
+          if grep -E "\"$l\": \"(pending|fail)\"" tmp/conformance/conformance.json; then
+            echo "conformance:gate: $l has pending or failing cases" >&2; rc=1
+          fi
+        done
+        exit $rc
+
+  ci:classify:
+    desc: Print CI scope flags for changes from a base ref to HEAD (pass the ref after --, or omit it to read paths from stdin)
+    cmds:
+      - |
+        set -eu
+        set --{{range .CLI_ARGS_LIST}} {{. | shellQuote}}{{end}}
+
+        classify_paths() {
+          go=false js=false java=false workflows=false n=0 nondocs=0
+          cr=$(printf '\r')
+          all() { go=true js=true java=true; }
+
+          while IFS= read -r p || [ -n "$p" ]; do
+            p=${p%"$cr"}
+            [ -n "$p" ] || continue
+            n=$((n + 1))
+            case $p in .github/* | Taskfile.yml | tools/* | go/go.mod | go/go.sum | release-please-config.json | .release-please-manifest.json | docs/releasing.md) workflows=true ;; esac
+            case $p in
+              # Generated files (Taskfile GEN_FILES), shared fixtures and the spec generator:
+              # every language consumes them, and spec:check must see them.
+              js/packages/spec/* | go/conformance/testdata/* | spec/generated/spec.json \
+                | go/internal/spec/rules_gen.go | go/internal/spec/testdata/spec.json \
+                | java/src/main/java/io/github/jh125486/fldlint/spec/RulesGen.java) all ;;
+              # The Java rule table is generated from the spec by go/internal/spec/gen.
+              go/internal/spec/*) go=true java=true ;;
+              go/*) go=true ;;
+              # The scenario runner decides what the e2e job proves, so it runs all of them.
+              tools/cmd/e2e/* | tools/internal/e2erun/*) go=true js=true java=true ;;
+              # Repository tooling (separate Go module); workflows:test also runs its release and Dependabot guards.
+              tools/*) go=true ;;
+              js/*) js=true ;;
+              java/*) java=true ;;
+              # Shared inputs: spec, task runner, workflows, tool versions, root manifests.
+              spec/* | Taskfile.yml | .github/* | .mise.toml | .tool-versions | go.work | go.work.sum \
+                | package.json | package-lock.json | pnpm-lock.yaml | pnpm-workspace.yaml | yarn.lock \
+                | pom.xml | build.gradle | build.gradle.kts | settings.gradle | settings.gradle.kts) all ;;
+              # End-to-end scenarios: the Go ones run in go:test, the JS and Java ones in the e2e
+              # job; anything else at the top of e2e/ feeds both.
+              e2e/go/*) go=true ;;
+              e2e/js/*) js=true ;;
+              e2e/java/*) java=true ;;
+              e2e/*) js=true java=true ;;
+              # Release docs are checked against the release config (tools/internal/releasecheck).
+              docs/releasing.md) ;;
+              # Documentation outside the code trees.
+              docs/* | *.md) continue ;;
+              # Unknown: run everything.
+              *) all ;;
+            esac
+            nondocs=$((nondocs + 1))
+          done
+
+          # Empty input: run everything.
+          if [ "$n" -eq 0 ]; then all; workflows=true; fi
+
+          shared=true
+          if [ "$n" -gt 0 ] && [ "$nondocs" -eq 0 ]; then shared=false; fi
+
+          printf 'go=%s\njs=%s\njava=%s\nshared=%s\nworkflows=%s\n' "$go" "$js" "$java" "$shared" "$workflows"
+        }
+
+        case "$#" in
+          0) classify_paths ;;
+          1)
+            base=$(git rev-parse --verify --end-of-options "$1^{commit}")
+            # A rename counts at both its old and new paths. Keep non-ASCII paths unquoted.
+            paths=$(git -c core.quotePath=false diff --no-renames --name-only "$base" HEAD --)
+            printf '%s\n' "$paths" | classify_paths
+            ;;
+          *)
+            echo "Usage: task ci:classify -- <base-ref>" >&2
+            exit 1
+            ;;
+        esac
+
+  ci:classify:test:
+    desc: Test the CI change classifier with path lists and Git base refs
+    cmds:
+      - |
+        set -eu
+        fail=0
+
+        check() {
+          name=$1
+          got=$(printf '%b' "$2" | task ci:classify) || exit 1
+          set -- $3
+          want=$(printf 'go=%s\njs=%s\njava=%s\nshared=%s\nworkflows=%s\n' "$@")
+          if [ "$got" = "$want" ]; then
+            echo "ok   $name"
+          else
+            printf "FAIL %s\ngot:\n%s\nwant:\n%s\n" "$name" "$got" "$want" >&2
+            fail=1
+          fi
+        }
+
+        # Paths are inputs only and need not exist in the checkout.
+        #     name                      paths                                               go    js    java  shared workflows
+        check "go only"                 'go/internal/x/x.go\n'                              "true false false true false"
+        check "js only"                 'js/packages/core/src/a.ts\njs/package-lock.json\n' "false true false true false"
+        check "java only"               'java/pom.xml\njava/smoke/pom.xml\n'                "false false true true false"
+        check "go and js"               'go/a.go\njs/b.ts\n'                                "true true false true false"
+        check "go md stays go"          'go/README.md\n'                                    "true false false true false"
+        check "go spec gen feeds java"  'go/internal/spec/gen/main.go\n'                    "true false true true false"
+        check "spec change is all"      'spec/rules/x.yaml\n'                               "true true true true false"
+        check "Taskfile is all"         'Taskfile.yml\n'                                    "true true true true true"
+        check "workflow is all"         '.github/workflows/ci.yml\n'                        "true true true true true"
+        check "dependabot auto-merge"    '.github/workflows/dependabot-auto-merge.yml\n'    "true true true true true"
+        check "action is all"           '.github/actions/foo/action.yml\n'                  "true true true true true"
+        check "script is all"           '.github/scripts/classify-changes.sh\n'             "true true true true true"
+        check "mise is all"             '.mise.toml\n'                                      "true true true true false"
+        check "tool-versions is all"    '.tool-versions\n'                                  "true true true true false"
+        check "go.work is all"          'go.work\n'                                         "true true true true false"
+        check "root lockfile is all"    'package-lock.json\n'                               "true true true true false"
+        check "docs dir only"           'docs/adr/009.md\ndocs/m0-contract.md\n'            "false false false false false"
+        check "root md only"            'README.md\nCONTRIBUTING.md\n'                      "false false false false false"
+        check "docs plus go"            'docs/a.md\ngo/a.go\n'                              "true false false true false"
+        check "rename go to docs"       'go/a.go\ndocs/a.md\n'                              "true false false true false"
+        check "rename docs to js"       'docs/a.ts\njs/a.ts\n'                              "false true false true false"
+        check "rename across langs"     'go/a.go\njs/a.go\n'                                "true true false true false"
+        check "rename within java"      'java/src/A.java\njava/src/B.java\n'                "false false true true false"
+        check "docs-dir code file"      'docs/example.go\n'                                 "false false false false false"
+        check "unknown root file"       'LICENSE\n'                                         "true true true true false"
+        check "unknown path with docs"  'docs/a.md\nmystery/x.bin\n'                        "true true true true false"
+        check "non-ASCII code path"     'go/café.go\n'                           "true false false true false"
+        check "empty list"              ''                                                  "true true true true true"
+        check "blank lines only"        '\n\n'                                              "true true true true true"
+        check "CRLF input"              'java/a.java\r\n'                                   "false false true true false"
+        check "no trailing newline"     'js/a.ts'                                           "false true false true false"
+        check "gen RulesGen.java"       'java/src/main/java/io/github/jh125486/fldlint/spec/RulesGen.java\n' "true true true true false"
+        check "gen rules.gen.ts"        'js/packages/spec/src/rules.gen.ts\n'              "true true true true false"
+        check "gen rules_gen.go"        'go/internal/spec/rules_gen.go\n'                  "true true true true false"
+        check "gen spec.json"           'spec/generated/spec.json\n'                       "true true true true false"
+        check "gen go testdata spec"    'go/internal/spec/testdata/spec.json\n'            "true true true true false"
+        check "js spec package"         'js/packages/spec/src/bin/gen.ts\n'                "true true true true false"
+        check "conformance fixtures"    'go/conformance/testdata/fixtures/a.yaml\n'        "true true true true false"
+        check "path with spaces"        'go/my dir/a b.go\n'                               "true false false true false"
+        check "near-miss specx"         'go/internal/specx/a.go\n'                         "true false false true false"
+        check ".github README"          '.github/README.md\n'                              "true true true true true"
+        check "release config"          'release-please-config.json\n'                     "true true true true true"
+        check "release manifest"        '.release-please-manifest.json\n'                  "true true true true true"
+        check "releasing doc"           'docs/releasing.md\n'                              "false false false true true"
+        check "go.mod is workflows"     'go/go.mod\n'                                      "true false false true true"
+        check "go.sum is workflows"     'go/go.sum\n'                                      "true false false true true"
+        check "go source not workflows" 'go/a.go\n'                                        "true false false true false"
+        check "tools source"            'tools/internal/releaseprep/releaseprep.go\n'       "true false false true true"
+        check "tools go.mod"            'tools/go.mod\n'                                   "true false false true true"
+        check "tools lint config"       'tools/.golangci.yml\n'                             "true false false true true"
+        check "tools cmd and go mix"    'tools/cmd/x/main.go\ngo/a.go\n'                    "true false false true true"
+        check "tools plus js"           'tools/cmd/x/main.go\njs/packages/core/src/a.ts\n' "true true false true true"
+        check "tools-like prefix is unknown" 'toolsmith/a.go\n'                            "true true true true false"
+        check "golangci plugin source"  'go/golangci/plugin.go\n'                         "true false false true false"
+        check "golangci plugin go.mod"  'go/golangci/go.mod\n'                            "true false false true false"
+        check "golangci plugin testdata" 'go/golangci/testdata/.custom-gcl.yml\n'         "true false false true false"
+        check ".gitattributes"          '.gitattributes\n'                                 "true true true true false"
+        check "e2e go scenario"         'e2e/go/mixed/project/app/handlers.go\n'           "true false false true false"
+        check "e2e go expected"         'e2e/go/mixed/expected/report.txt\n'               "true false false true false"
+        check "e2e js scenario"         'e2e/js/mixed/scenario.json\n'                     "false true false true false"
+        check "e2e java scenario"       'e2e/java/multi-module/project/pom.xml\n'          "false false true true false"
+        check "e2e runner is js+java"   'tools/internal/e2erun/run.go\n'                   "true true true true true"
+        check "e2e runner command"      'tools/cmd/e2e/main.go\n'                          "true true true true true"
+        check "e2e unknown top file"    'e2e/other.txt\n'                                  "false true true true false"
+        check "e2e go plus java"        'e2e/go/a/scenario.json\ne2e/java/b/scenario.json\n' "true false true true false"
+        check "non-ASCII docs path"     'docs/café.md\n'                         "false false false false false"
+        check "non-ASCII unknown path"  'données/a.bin\n'                                  "true true true true false"
+
+        exit "$fail"
+      - |
+        set -eu
+        work=$(mktemp -d)
+        trap 'rm -rf "$work"' EXIT
+
+        # Keep Git hooks, signing and worktree settings out of the fixture.
+        git_local_env=$(git rev-parse --local-env-vars)
+        unset $git_local_env
+        export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+        export GIT_AUTHOR_NAME='Classifier Test' GIT_AUTHOR_EMAIL=classifier@example.invalid
+        export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
+        git init -q --template= "$work"
+        cp Taskfile.yml "$work/Taskfile.yml"
+        mkdir "$work/go" "$work/js"
+        printf '%s\n' 'rename fixture' > "$work/go/flag.go"
+        git -C "$work" add -- go/flag.go
+        git -C "$work" commit -qm 'Add fixture'
+        git -C "$work" mv -- go/flag.go js/flag.ts
+        git -C "$work" commit -qm 'Move fixture across languages'
+
+        task --dir "$work" ci:classify -- HEAD^1 > "$work/actual"
+        printf '%s\n' go=true js=true java=false shared=true workflows=false > "$work/expected"
+        diff -u "$work/expected" "$work/actual"
+        echo "ok   Git base ref counts both paths of a rename"
+
+        # Task writes GitHub Actions error annotations to stdout on failure.
+        if GITHUB_ACTIONS=false task --dir "$work" ci:classify -- missing-base > "$work/actual" 2>/dev/null; then
+          echo "FAIL invalid base ref succeeded" >&2
+          exit 1
+        fi
+        if [ -s "$work/actual" ]; then
+          echo "FAIL invalid base ref emitted output" >&2
+          cat "$work/actual" >&2
+          exit 1
+        fi
+        echo "ok   invalid base ref fails without output"
 
   workflows:test:
-    desc: Table test for the CI change classifier, plus release-pipeline guards (heredoc syntax, config shape, prepare script, Release Please versions) and the Dependabot verifiers
+    desc: CI change classifier tests, release-pipeline guards (the Go release-config tests in tools/ for heredoc syntax and ESLint, config shape and Release Please versions) and the Dependabot auto-merge guards (the verifiers, and the strict structure test of dependabot-auto-merge.yml)
     cmds:
-      - bash .github/scripts/classify-changes.test.sh
-      - node --test .github/scripts/release-config.test.mjs
-      - node --test .github/scripts/verify-action-pins.test.mjs .github/scripts/verify-pr-commits.test.mjs
+      - task: ci:classify:test
+      - cd tools && go test -count=1 ./internal/releasecheck/ ./internal/dependabot/ ./internal/automerge/
+
+  release:prepare:
+    desc: Materialize the Release Please candidate for the current branch into the clean release worktree (reads GitHub, writes local files only; never releases). Needs FLDLINT_RELEASE_METADATA, a directory outside the worktree; see docs/releasing.md
+    preconditions:
+      - sh: test -n "$FLDLINT_RELEASE_METADATA"
+        msg: Set FLDLINT_RELEASE_METADATA to a directory outside the worktree (see docs/releasing.md)
+    cmds:
+      - |
+        set -eu
+        # The program runs from the worktree root, so build it outside the tree first.
+        bin=$(mktemp -d)
+        trap 'rm -rf "$bin"' EXIT
+        go build -C tools -o "$bin/prepare-release-pr" ./cmd/prepare-release-pr
+        PREPARE_RELEASE_PR="$bin/prepare-release-pr" npm exec --yes --package={{.RELEASE_PLEASE}} -- sh -c '"$PREPARE_RELEASE_PR" "$(command -v release-please)" "$FLDLINT_RELEASE_METADATA"'
 
   workflows:lint:
     desc: Test the change classifier, then lint .github/workflows with actionlint (go run) and zizmor (uvx, needs uv)

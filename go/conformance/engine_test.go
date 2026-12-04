@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"go/format"
 	"go/token"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -22,37 +21,36 @@ import (
 	"github.com/jh125486/fldlint/go/internal/spec"
 )
 
-// sdkStubs holds stub packages for the LaunchDarkly and OpenFeature SDKs. They
-// are shared with the analyzer's own tests and match the real signatures.
-const sdkStubs = "../analyzer/testdata/src/github.com"
-
-// workspace is a throwaway GOPATH tree: the SDK stubs plus one package,
-// "flags", holding a single file.
+// workspace is one input: a "flags" package holding a single file. The SDK
+// stubs, the standard library and any helper packages of the case are not
+// copied per input; they come from a shared, read-only universe (see
+// universe_test.go).
 type workspace struct {
-	dir string
+	file     string
+	universe *universe
 }
 
-// newWorkspace also copies <caseDir>/go/extra, when present, into src/ so a
-// case can bring helper packages (for example a package of shared clients).
+// newWorkspace also exposes <caseDir>/go/extra, when present, so a case can
+// bring helper packages (for example a package of shared clients).
 func newWorkspace(t testing.TB, file string, content []byte, caseDir string) *workspace {
 	t.Helper()
-	dir := t.TempDir()
-	stubs, err := filepath.Abs(sdkStubs)
+	extra := filepath.Join(caseDir, "go", "extra")
+	if !dirExists(extra) {
+		extra = ""
+	}
+	u, err := universeFor(extra)
 	if err != nil {
 		t.Fatal(err)
 	}
-	copyTree(t, stubs, filepath.Join(dir, "src", "github.com"))
-	if extra := filepath.Join(caseDir, "go", "extra"); dirExists(extra) {
-		copyTree(t, extra, filepath.Join(dir, "src"))
-	}
-	pkg := filepath.Join(dir, "src", "flags")
+	pkg := filepath.Join(t.TempDir(), "src", "flags")
 	if err := os.MkdirAll(pkg, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(pkg, file), content, 0o644); err != nil {
+	path := filepath.Join(pkg, file)
+	if err := os.WriteFile(path, content, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return &workspace{dir: dir}
+	return &workspace{file: path, universe: u}
 }
 
 func dirExists(p string) bool {
@@ -60,45 +58,14 @@ func dirExists(p string) bool {
 	return err == nil && fi.IsDir()
 }
 
-// copyTree copies the files under src into dst, creating directories.
-func copyTree(t testing.TB, src, dst string) {
-	t.Helper()
-	err := filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, _ := filepath.Rel(src, p)
-		if d.IsDir() {
-			return os.MkdirAll(filepath.Join(dst, rel), 0o755)
-		}
-		b, err := os.ReadFile(p)
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(filepath.Join(dst, rel), b, 0o644)
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
-// load type-checks the "flags" package in GOPATH mode, as analysistest does.
+// load type-checks the "flags" package against the shared universe.
 func (w *workspace) load(t testing.TB) *packages.Package {
 	t.Helper()
-	cfg := &packages.Config{
-		Mode: packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles | packages.NeedImports |
-			packages.NeedTypes | packages.NeedTypesSizes | packages.NeedSyntax | packages.NeedTypesInfo | packages.NeedDeps,
-		Dir: w.dir,
-		Env: append(os.Environ(), "GOPATH="+w.dir, "GO111MODULE=off", "GOWORK=off"),
-	}
-	pkgs, err := packages.Load(cfg, "flags")
+	pkg, err := w.universe.check("flags", w.file)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(pkgs) != 1 || pkgs[0].Name == "" {
-		t.Fatalf("expected the flags package to load, got %v", pkgs)
-	}
-	return pkgs[0]
+	return pkg
 }
 
 // finding is one reported diagnostic in the contract's coordinates.
@@ -147,6 +114,9 @@ func runSource(t *testing.T, src []byte, caseDir string, tolerateTypeErrors bool
 			f := finding{line: p.Line, col: position.UTF16Col(src, p.Offset), start: p.Offset, end: act.Package.Fset.Position(d.End).Offset, ruleID: d.Category}
 			if strings.HasSuffix(d.Message, " [no-fix: comment]") {
 				f.noFix = "comment"
+			}
+			if strings.HasSuffix(d.Message, " [no-fix: encoding]") {
+				f.noFix = "encoding"
 			}
 			if _, rest, ok := strings.Cut(d.Message, "[skip: "); ok {
 				f.skip = strings.TrimSuffix(rest, "]")

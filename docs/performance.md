@@ -1,9 +1,10 @@
 # Performance
 
 Repeatable benchmarks for the detection, planning and rewrite paths of the three
-engines, so a regression is visible. They measure; they set no budget and gate
-nothing. They are not part of `task check` and never run as a pull request
-check: shared CI runners are too noisy for a pass/fail on wall time.
+engines, so a regression is visible. They measure and gate nothing; the budgets below
+are compared on a schedule, informationally. They are not part of `task check`
+and never run as a pull request check: shared CI runners are too noisy for a
+pass/fail on wall time.
 
 ## Run them
 
@@ -14,6 +15,14 @@ task bench:js       # tmp/bench/js.json (builds the JS packages first)
 task bench:java     # tmp/bench/java.json (skipped without a JDK, or with FLDLINT_SKIP_JAVA=1)
 task bench:report   # merge what is already in tmp/bench
 ```
+
+The orchestration (running the three workloads, parsing the Go guard output,
+writing and merging the reports, `bench:compare`, `bench:budget`) is one Go
+program, `tools/cmd/bench`, with its logic and tests in `tools/internal/bench`;
+the tasks build and run it. The workloads stay in their own language: Go
+`testing.B`, the Java `FldlintBench`, and the JS workload `js/bench/js.mjs`
+(it measures the JS libraries, so it cannot be Go, and `task bench:js` builds
+the packages and runs it).
 
 The Go and JS parts need only the Go toolchain and Node (after `npm ci`), and
 write only under `tmp/bench` (plus the usual build output of `npm run build`).
@@ -27,8 +36,8 @@ Inputs are generated from fixed seeds and are the same on every run.
 | Language | What is measured | Where |
 |----------|------------------|-------|
 | Go | `detect.Env.Site` and `planner.Plan` on one call per rule shape (static key, dynamic key, method expression, `*Ctx`, parenthesized key); the whole analyzer on a generated package of 1, 10, 100 and 1000 calls (two layouts, see below); `sarif.Convert` on 100, 1000 and 10000 diagnostics, in many files and in one file. `-benchmem` gives `B/op` and `allocs/op` | `go/conformance/bench_test.go`, `go/internal/sarif/bench_test.go` |
-| JS | `@fldlint/core` `analyze` and `rewrite` on a file with about 1, 10, 100 and 1000 calls and on a 7,645-line file with 5 calls; ESLint with the whole plugin on a 1,000-file tree (no rules, the busiest single rule, all rules) and its `TIMING=all` table; the codemod bundle on the same tree | `scripts/bench/js.mjs` |
-| Java | `Planner.plan` per outcome; `ClientBindingProof.prove` and a whole `BoolVariationToOpenFeature` recipe run on a class with 1, 10, 100 and 1000 calls; `rewrite:dryRun` on `java/smoke` | `java/src/test/java/io/github/jh125486/fldlint/FldlintBench.java`, `scripts/bench/run.mjs` |
+| JS | `@fldlint/core` `analyze` and `rewrite` on a file with about 1, 10, 100 and 1000 calls and on a 7,645-line file with 5 calls; ESLint with the whole plugin on a 1,000-file tree (no rules, the busiest single rule, all rules) and its `TIMING=all` table; the codemod bundle on the same tree | `js/bench/js.mjs` |
+| Java | `Planner.plan` per outcome; `ClientBindingProof.prove` and a whole `BoolVariationToOpenFeature` recipe run on a class with 1, 10, 100 and 1000 calls; `rewrite:dryRun` on `java/smoke` | `java/src/test/java/io/github/jh125486/fldlint/FldlintBench.java`; the `rewrite:dryRun` timing is taken by `tools/internal/bench` |
 
 The Go linear-scaling guards (`TestAnalyzerScaling`, `TestConvertScaling`) run
 only when `FLDLINT_BENCH_GUARD=1`, which `task bench:go` sets. They compare the
@@ -88,7 +97,7 @@ task bench:compare -- /somewhere/before.json tmp/bench/report.json
 ```
 
 `bench:compare` prints before, after and after/before (above 1 is slower) for
-every result both reports have. It is informational and never fails. For Go,
+every result both reports have, sorted by name (ASCII names sort as in a locale-aware comparison; names with other characters sort by code point after the ASCII ones). It is informational and never fails. For Go,
 `benchstat` would add significance tests, but it is not an approved tool; the
 raw `go test -bench` output (`cd go && go test -run='^$' -bench=. -benchmem -count=10 ./conformance ./internal/sarif`) is
 `benchstat`-compatible if you have it installed yourself. Only compare runs from
@@ -120,7 +129,7 @@ and the ratios between sizes as the signal. Taken from one `task bench` run.
 `detect.Site` builds a fresh `Env` per iteration, so the per-file facts it caches
 are part of its cost, as for the first call of a file. The package is loaded once,
 outside the timed loop: type-checking is not in these numbers (the Go conformance
-and fuzz paths pay a `packages.Load` per input, which dwarfs everything here).
+and fuzz paths type-check each input against a stub universe loaded once per test binary).
 
 Whole analyzer on a generated package (mixed shapes, mean of `testing.B`):
 
@@ -131,20 +140,53 @@ Whole analyzer on a generated package (mixed shapes, mean of `testing.B`):
 | 100 | 8,628 | 7,298 | 15,586 | 7,449 |
 | 1,000 | 28,224 | 76,809 | 115,457 | 78,058 |
 
-Allocations grow linearly (about 77 per call) but time does not: per-call cost
-rises about 3.3x from 100 to 1000 calls in one function, and about 7x when each
-call sits in its own top-level function (the guard measured factors of 3.2 to 3.3
-and 6.9 to 7.2 across runs, limit 3). Profiling shows two places:
-`detect.(*Env).client` scans and sorts the whole package scope's names for every
-call (cost grows with the number of top-level declarations), and
-`detect.(*Env).goctx` calls `astutil.PathEnclosingInterval` for every call (cost
-grows with the size of the enclosing function). Real code with a few calls per
-function and a few hundred declarations per package is unaffected in practice;
-a package with many top-level declarations and many calls pays for it. This is
-a finding, not something this change fixes (tracked in #102). The two analyzer
-scaling guards are red at this baseline until that is fixed, and `task bench`
-prints the warning; the limit stays strict on purpose, and the guards never gate
-a pull request.
+Before the fix, allocations grew linearly (about 77 per call) but time did not:
+per-call cost rose about 3.3x from 100 to 1000 calls in one function, and about
+7x when each call sat in its own top-level function (guard factors 3.2 to 3.9
+and 6.9 to 8.0 across runs, limit 3). Profiling showed two places:
+`detect.(*Env).client` scanned and sorted the whole package scope's names for
+every call (cost grew with the number of top-level declarations), and
+`detect.(*Env).goctx` called `astutil.PathEnclosingInterval` for every call (cost
+grew with the size of the enclosing function). Both are now cached per `Env`
+(one per package and analysis pass, no shared state): the OpenFeature client
+variables of each scope, the resolved `openfeature.IClient`, and one walk per
+file that maps every call to its enclosing function.
+
+Before and after, same machine as above, `BENCHTIME=100x task bench:go`, one
+noisy run each on a busy laptop (read ratios, not absolute times):
+
+| Calls | One function: ns/call before | after | allocs/op before | after | One function per call: ns/call before | after | allocs/op before | after |
+|------:|-----:|-----:|-----:|-----:|-----:|-----:|-----:|-----:|
+| 1 | 33,615 | 39,242 | 177 | 145 | 33,782 | 33,996 | 177 | 145 |
+| 10 | 9,704 | 6,808 | 788 | 381 | 10,975 | 7,786 | 814 | 426 |
+| 100 | 8,654 | 4,030 | 7,298 | 2,355 | 14,249 | 5,477 | 7,449 | 2,692 |
+| 1,000 | 25,276 | 5,680 | 76,809 | 23,122 | 100,243 | 13,402 | 78,058 | 26,200 |
+
+Guard factors (per call at 1000 over 100 calls, limit 3), before then after:
+one function 3.94 then 1.54, function per call 7.97 then 2.17. Both guards
+pass. The remaining growth with one function per call was profiled afterwards
+(pprof on the 1000-call, one-function-per-call benchmark). `types.Scope.Innermost`
+was not the cause (about 2% of the samples). Two other costs were:
+
+- `planner.markNested` compared every rewrite with every other one in the file
+  (about 6% of the time at 1000 calls, quadratic, and visible in both layouts).
+  It now sorts the rewrites by start position and sweeps once.
+- `detect.(*Env).initCycle` scanned every top-level declaration of the file for
+  each call to find the one holding it (about 8%, which is what grew with the
+  number of functions). It now finds the declaration by binary search.
+
+Before and after of that follow-up, same machine, one noisy run each on a busy
+laptop (`BENCHTIME=100x task bench:go`; read ratios, not absolute times):
+
+| Layout | ns/call at 100 | ns/call at 1000 | guard factor |
+|--------|---------------:|----------------:|-------------:|
+| One function, before | 2,962 | 5,385 | 1.82 |
+| One function, after | 2,720 | 3,004 | 1.10 |
+| One function per call, before | 5,510 | 13,079 | 2.37 |
+| One function per call, after | 4,575 | 5,986 | 1.31 |
+
+Both layouts are now close to flat. Real code with a few calls per function was
+never affected much. The guards never gate a pull request.
 
 `sarif.Convert` (diagnostics read from memory, one source file per 100 diagnostics
 or all in one file):
@@ -205,13 +247,75 @@ like. The report keeps that table under `eslint/timing`.
 | `rewrite:dryRun` on `java/smoke` (3 runs) | one small project | 5.4 s median (first run 5.5 s) |
 
 The planner is a handful of branches (the JIT may inline most of it; the number
-is a floor, not a typical cost). The binding proof is the Java hot spot: it
-grows about 100 times for a 10 times larger class (15 ms at 100 calls, 1.5 s at
-1000), where the plain traversal grows about 10 times. The proof walks the
-enclosing class's members for every call, so the cost scales with the number of
-members times the number of calls. A class with 1,000 methods that each call the
-SDK is far from typical, but it is the size at which the proof is more
-than a third of the whole recipe run (1.5 s of 3.9 s). Again a finding, not fixed here (tracked in #103).
+is a floor, not a typical cost). Before the fix below, the binding proof was the
+Java hot spot: it grew about 200 times for a 10 times larger class (15 ms at 100
+calls, 3 s at 1000), where the plain traversal grew about 10 to 20 times. The
+proof rebuilt the declarations of every member of the enclosing class for every
+call (members times calls), and walked the whole compilation unit again for
+pattern bindings; `importedNameClash` also re-walked the unit for every call.
+
+Fixed (issue 103): those facts are now computed once per compilation unit and
+once per class body and kept as messages on the compilation unit's cursor, so
+they live for one file visit and are not shared between files or recipe runs.
+Only the Client-typed members are kept per call; every member name still
+shadows. The recipe output is unchanged (conformance fixtures, `java:smoke`,
+and `ClientBindingProofCacheTest`, which also passes on the old code).
+
+Before and after, same machine (Apple M5 Pro, Darwin 27.2.0 arm64, OpenJDK
+21.0.13.1), one `task bench:java` run each on a laptop that was lightly loaded
+by other work, so one noisy run, not a statistic:
+
+| Benchmark | calls | before | after |
+|-----------|------:|-------:|------:|
+| visitor over the class, no proof | 1 / 10 / 100 / 1000 | 0.05 / 0.05 / 0.15 / 2.7 ms | 0.08 / 0.08 / 0.19 / 1.6 ms |
+| `ClientBindingProof.prove` for every call | 1 / 10 / 100 / 1000 | 0.09 / 0.63 / 15.1 / 3,030 ms | 0.12 / 0.21 / 0.45 / 4.1 ms |
+| whole `BoolVariationToOpenFeature` run | 1 / 10 / 100 / 1000 | 46 / 84 / 131 / 4,247 ms | 58 / 89 / 106 / 1,402 ms |
+
+The proof, including the traversal that finds the calls, now grows about 9
+times for 10 times the calls from 100 to 1000. The whole run still grew about
+13 times from 100 to 1000 calls. Issue 118 profiled that remainder.
+
+Profile of the whole run at 1000 calls (issue 118). Method: the same harness
+(`FldlintBench`, `-Dtest=FldlintBench`) under Java Flight Recorder with the
+`profile` settings and a stack depth of 2048 (the default of 64 cuts the
+recipe frames off), run through a private copy of the Maven repository. Same
+machine as above, one noisy run on a laptop. Of 1,051 execution samples taken
+inside `Recipe.run` (all sizes together, dominated by the 1000-call runs):
+
+| Where the samples are | share |
+|-----------------------|------:|
+| under `JavaTemplate.apply` (called from `VariationToOpenFeature`) | 98% |
+| of that, `AutodetectGeneralFormatStyle.autodetectGeneralFormatStyle` | 61% |
+| of that, the rest of `apply` (substitution, javac symbol loading for the stub parser, type mapping) | 37% |
+| `ClientBindingProof`, `LaunchDarklyCall.detect`, `InvalidUtf8`, import queuing | under 1% each |
+
+`JavaTemplate.apply` runs `autoFormat` on every replaced call. `autoFormat`
+builds a `NormalizeLineBreaksVisitor`, whose constructor always runs
+`AutodetectGeneralFormatStyle` over the whole compilation unit that encloses the
+cursor (`NormalizeLineBreaksVisitor.getStyle` calls its supplier even when the
+file already carries a `GeneralFormatStyle` marker). That is a scan of the whole
+file for each call: calls times file size, so quadratic in a class of N calls.
+It is about 0.8 ms per call for the 172 KB class of 1000 calls and about a
+tenth of that at 100, which together with a roughly constant 0.5 ms for the rest
+of `apply` and about 40 ms of fixed start-up reproduces the measured 91 ms and
+1.35 s. The candidates named in the issue are not the cause. `hasUnhomedComment`
+runs in this benchmark (the recipe reaches it through `LaunchDarklyCall.detect`)
+and it appeared in 1 of the 1,051 recipe samples, under 0.1%; `LaunchDarklyCall.detect`
+as a whole was 4 samples and the binding proof 3. Only `SourcePositions.of` and
+the occurrence counting belong to `FindLaunchDarklyUsage`, which the harness does
+not run, so they are not measured here.
+
+No fix is made: the scan is inside OpenRewrite's `JavaTemplate` (8.90.4) and its
+cost is set by the file the cursor sits in, so avoiding it from here means not
+using `JavaTemplate` (building the replacement tree by hand, which risks the
+output the conformance fixtures pin) or a different OpenRewrite version, not a
+small change. A real class with 1000 calls in one file is also far outside
+typical code; at 100 calls the whole run is about 90 ms. Nothing changed in the
+code, so there is no before and after; one run of the harness at this commit
+gave a whole run of 40 / 76 / 91 / 1,353 ms for 1 / 10 / 100 / 1000 calls (a
+factor of 14.9 from 100 to 1000), and two more runs (one of them under JFR) gave
+1,411 and 1,334 ms at 1000 calls. The remaining growth is the per-file scan
+times the number of rewritten calls.
 
 The `rewrite:dryRun` figure includes starting Maven, loading the rewrite plugin and
 parsing one tiny project, so it measures start-up, not per-file cost. A
@@ -219,9 +323,79 @@ corpus-repository `dryRun` is not measured here: it needs a network clone;
 `task corpus` already records a per-repository wall time in
 `tmp/corpus/result.json` (clone, dependencies and builds included).
 
+## Budgets
+
+Budgets are about 2x the recorded p50 (Go rows are means, JS and Java rows
+medians, as noted above), taken as the typical of the first baseline above and a second `task bench` run on the same machine (Apple
+M5 Pro, Darwin 27.2.0 arm64, Go 1.27.4, Node v26.13.1, OpenJDK 21). Both were
+single noisy runs on a laptop that was doing other work, so a budget is an
+order-of-magnitude tripwire, not a measurement. Only benchmarks that are not
+sub-microsecond noise are budgeted (the dynamic-key and method-expression
+planner paths at about 25 ns, and the Java planner at 5 ns, are not).
+
+The machine-readable copy is `scripts/bench/budgets.json`; this table must match
+it (change both together, and re-measure on a quiet machine first). The names are
+the `name` values of `tmp/bench/report.json`; every budget is ns per operation of
+the whole benchmark, not per call.
+
+| Benchmark | Budget |
+|-----------|-------:|
+| `conformance/DetectSite/static-key` | 11 us |
+| `conformance/Plan/static-key` | 1.2 us |
+| `conformance/AnalyzerPackage/calls=1` | 74 us |
+| `conformance/AnalyzerPackage/calls=100` | 690 us |
+| `conformance/AnalyzerPackage/calls=1000` | 11 ms |
+| `conformance/AnalyzerPackage/funcs=1000` | 28 ms |
+| `internal/sarif/Convert/files=1000` | 43 ms |
+| `internal/sarif/Convert/onefile=10000` | 430 ms |
+| `core/analyze/calls=100` | 29 ms |
+| `core/analyze/calls=1000` | 350 ms |
+| `core/analyze/large-file` | 380 ms |
+| `core/rewrite/calls=1000` | 370 ms |
+| `eslint/no-rules` | 510 ms |
+| `eslint/all-rules(12)` | 540 ms |
+| `codemod/tree` | 390 ms |
+| `binding-proof/prove/calls=1000` | 8 ms |
+| `recipe/migrate/calls=1` | 100 ms |
+| `recipe/migrate/calls=100` | 200 ms |
+| `recipe/migrate/calls=1000` | 2.7 s |
+| `rewrite-dryrun/smoke` | 11 s |
+
+`task bench:budget` compares `tmp/bench/report.json` (or `REPORT=<file>`) with
+`scripts/bench/budgets.json` and prints a Markdown table (also appended to
+`$GITHUB_STEP_SUMMARY`). A result is `ok` up to its budget, `above budget, within
+tolerance` up to budget x tolerance (1.5 in the file, `BENCH_TOLERANCE=<n>`
+overrides it) and `OVER` beyond that; a budget with no measurement (for example
+Java skipped) is `not measured`. It exits non-zero only when the report is
+missing or not a valid report (or `BENCH_TOLERANCE` is not a number), never for a
+slow result, and no pull request runs it. It needs nothing beyond the Go toolchain.
+
+`.github/workflows/bench.yml` runs `task bench` and `task bench:budget` weekly
+and on `workflow_dispatch`, and uploads `tmp/bench` as the `bench-report`
+artifact. The budgets come from a laptop and a hosted runner has a slower, shared
+CPU, so expect `OVER` rows there until the budgets are re-based on a few runner
+reports: take the p50 of several `bench-report` artifacts and update the file and
+this table. Compare a runner report with an earlier one using `task bench:compare`,
+not with the laptop numbers.
+
+## Fuzzing
+
+`task go:fuzz` runs every Go fuzz target for `FUZZTIME` (default 60s), one
+`go test -fuzz` invocation per target per package because Go accepts only one
+`-fuzz` target at a time. The targets are found by grepping `*_test.go` for
+`func Fuzz...(`, so a new target is picked up without editing the task
+(`FuzzUTF16Col`, `FuzzNormalizePath` and `FuzzPlanner` today; `FUZZ_ONLY=<Target>`
+runs one). The committed corpora stay under each package's `testdata/fuzz`.
+`.github/workflows/fuzz.yml` runs it weekly and on `workflow_dispatch`, never on
+a pull request. A failing input is minimised by Go into `testdata/fuzz/<Target>/`;
+the task copies such new files to `tmp/fuzz/failing`, lists them in the job
+summary, and the workflow uploads `tmp/fuzz` as the `fuzz-result` artifact. Add
+the file to the repository with the fix. Newly found interesting inputs that do
+not fail stay in the Go build cache and are not kept.
+
 ## What this does not do
 
-- No budgets and no scheduled comparison job: those, and what counts as a
-  regression, are a separate decision.
+- Budgets are not re-based on CI runner numbers yet, and nothing fails on a
+  regression: the scheduled comparison is for a human to read.
 - No profile or flame graph output; use `go test -cpuprofile`, `node --cpu-prof`
   or a Java profiler on the same generators when a number moves.

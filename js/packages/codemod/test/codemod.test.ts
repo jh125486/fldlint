@@ -1,7 +1,8 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { discoverCases, resolveSpecRoot } from "@fldlint/spec";
 import { rewrite } from "@fldlint/core";
 import { runCodemod } from "../src/run.js";
@@ -94,6 +95,19 @@ describe("runCodemod", () => {
       });
     }
   });
+  describe("text that may come from invalid UTF-8 (spec/contracts/invalid-utf8.md)", () => {
+    const src = readFileSync(join(root, "fixtures/bool-variation/static-key-double-quote/js/input.ts"), "utf8");
+    it("is left untouched and reported, through the library and the bundle", () => {
+      const text = `${src}\n// caf�\n`;
+      const { output, reports } = runCodemod(text, "a.ts");
+      expect(output).toBeNull();
+      expect(reports).toEqual([expect.stringMatching(/^a\.ts {2}invalid-utf8 {2}File is not valid UTF-8.*\[file: invalid-utf8\]$/)]);
+      expect(bundle.default(fake(text, "a.ts"))).toBeNull();
+    });
+    it("still rewrites the same file without U+FFFD", () => {
+      expect(runCodemod(src, "a.ts").output).not.toBeNull();
+    });
+  });
   describe("deeply nested rewrites", () => {
     const head = `import { init } from "@launchdarkly/node-server-sdk";\nimport { OpenFeature } from "@openfeature/server-sdk";\nconst client = OpenFeature.getClient();\nconst ld = init("k");\nconst u = "u";\n`;
     const nested = (depth: number): string => {
@@ -113,5 +127,29 @@ describe("runCodemod", () => {
       expect(out.reports).toHaveLength(1);
       expect(out.reports[0]).toMatch(/^deep\.ts {2}max-passes {2}.*left unchanged/);
     });
+  });
+});
+
+describe("a client imported through a relative specifier (ADR 013)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "fldlint-codemod-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, "clients.ts"), `import { init } from "@launchdarkly/node-server-sdk";\nexport const ld = init("k");\nexport const plain = {};\n`);
+  const app = (name: string) =>
+    `import { ${name} } from "./clients.js";\nimport { OpenFeature } from "@openfeature/server-sdk";\nconst c = OpenFeature.getClient();\nexport const v = ${name}.boolVariation("k", { key: u }, false);\n`;
+  const rewritten = `import { ld } from "./clients.js";\nimport { OpenFeature } from "@openfeature/server-sdk";\nconst c = OpenFeature.getClient();\nexport const v = c.getBooleanValue("k", false, { targetingKey: u });\n`;
+  const file = join(dir, "app.ts");
+
+  it("rewrites when the module's export is a proven client", () => {
+    expect(runCodemod(app("ld"), "app.ts", undefined, file)).toEqual({ output: rewritten, reports: [] });
+  });
+  it("goes through the bundle with the host's absolute file name", () => {
+    expect(bundle.default(fake(app("ld"), file))).toBe(rewritten);
+  });
+  it("leaves an export that is not a client alone", () => {
+    expect(runCodemod(app("plain"), "app.ts", undefined, file)).toEqual({ output: null, reports: [] });
+  });
+  it("proves nothing without the absolute path", () => {
+    expect(runCodemod(app("ld"), "app.ts")).toEqual({ output: null, reports: [] });
+    expect(bundle.default(fake(app("ld"), "app.ts"))).toBeNull();
   });
 });

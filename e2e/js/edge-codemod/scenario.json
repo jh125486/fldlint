@@ -1,0 +1,30 @@
+{
+  "description": "The codemod through npx codemod on the edge workspace, which holds a file with invalid UTF-8 next to a BOM, CRLF, a long line, a syntax error and symlinks. Records what the real host does with the invalid bytes before the transform runs (see spec/contracts/invalid-utf8.md).",
+  "projectFrom": "edge",
+  "git": true,
+  "steps": [
+    {
+      "name": "codemod",
+      "run": [
+        "codemod"
+      ],
+      "exit": 0,
+      "sortLines": true,
+      "tree": "fixed",
+      "scrub": [
+        [
+          "Workflow started [0-9a-f-]+",
+          "Workflow started <id>"
+        ],
+        [
+          "Workflow completed in [0-9.]+s",
+          "Workflow completed in <t>s"
+        ],
+        [
+          "Workflow still running[^\\n]*\\n",
+          ""
+        ]
+      ]
+    }
+  ]
+}

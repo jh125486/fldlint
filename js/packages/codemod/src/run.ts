@@ -1,5 +1,5 @@
 import { rules, skipCategories } from "@fldlint/spec";
-import { analyze, applyEdits, nonOverlapping } from "@fldlint/core";
+import { analyze, applyEdits, INVALID_UTF8_MESSAGE, mayBeInvalidUtf8, nodeModuleHost, nonOverlapping, type ModuleCache } from "@fldlint/core";
 import type { Edit } from "@fldlint/spec";
 
 /** Safety cap on passes; nesting depth N needs N passes, so this is far beyond real code. */
@@ -12,8 +12,13 @@ export interface RunResult {
   reports: string[];
 }
 
-function rewritePass(source: string, filePath: string) {
-  const findings = analyze(source, filePath);
+// Cross-file client proofs (ADR 013); entries revalidate against the files on every use.
+const moduleCache: ModuleCache = new Map();
+
+function rewritePass(source: string, filePath: string, modulePath: string | undefined) {
+  // With the file's absolute path, a client imported through a relative specifier is proven
+  // from the module it names, read from disk. Without it, imported receivers are never proven.
+  const findings = modulePath === undefined ? analyze(source, filePath) : analyze(source, modulePath, nodeModuleHost, moduleCache);
   const edits: Edit[] = [];
   for (const f of findings) if (f.result.kind === "rewrite") edits.push(f.result.edit);
   if (edits.length === 0) return { findings, next: source };
@@ -29,13 +34,17 @@ function rewritePass(source: string, filePath: string) {
  * A file that does not parse, or that has not settled after the pass cap, is
  * left untouched and reported.
  */
-export function runCodemod(source: string, filePath: string, maxPasses = MAX_PASSES): RunResult {
+export function runCodemod(source: string, filePath: string, maxPasses = MAX_PASSES, modulePath?: string): RunResult {
+  // The host hands over decoded text; an invalid byte arrives as U+FFFD and cannot be
+  // checked against the file's bytes here, so such text is never rewritten
+  // (spec/contracts/invalid-utf8.md, step 3).
+  if (mayBeInvalidUtf8(source)) return { output: null, reports: [`${filePath}  invalid-utf8  ${INVALID_UTF8_MESSAGE}`] };
   let current = source;
   const reports: string[] = [];
   try {
     let settled = false;
     for (let pass = 0; pass < maxPasses; pass++) {
-      const { findings, next } = rewritePass(current, filePath);
+      const { findings, next } = rewritePass(current, filePath, modulePath);
       if (pass === 0) {
         // Positions refer to the original file, so only the first pass reports.
         for (const { site, result } of findings) {

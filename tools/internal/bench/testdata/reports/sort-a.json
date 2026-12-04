@@ -1,0 +1,83 @@
+{
+  "schema": 2,
+  "results": [
+    {
+      "name": "Zeta/x",
+      "ns_per_op": 1000
+    },
+    {
+      "name": "alpha/x",
+      "ns_per_op": 1125
+    },
+    {
+      "name": "Alpha/y",
+      "ns_per_op": 1250
+    },
+    {
+      "name": "beta/X",
+      "ns_per_op": 1375
+    },
+    {
+      "name": "beta/x",
+      "ns_per_op": 1500
+    },
+    {
+      "name": "calls=10",
+      "ns_per_op": 1625
+    },
+    {
+      "name": "calls=1",
+      "ns_per_op": 1750
+    },
+    {
+      "name": "calls-1",
+      "ns_per_op": 1875
+    },
+    {
+      "name": "calls_1",
+      "ns_per_op": 2000
+    },
+    {
+      "name": "a b",
+      "ns_per_op": 2125
+    },
+    {
+      "name": "a-b",
+      "ns_per_op": 2250
+    },
+    {
+      "name": "a(1)",
+      "ns_per_op": 2375
+    },
+    {
+      "name": "é/x",
+      "ns_per_op": 2500
+    },
+    {
+      "name": "1/x",
+      "ns_per_op": 2625
+    },
+    {
+      "name": "A",
+      "ns_per_op": 2750
+    },
+    {
+      "name": "a",
+      "ns_per_op": 2875
+    },
+    {
+      "name": "skipped-no-ns"
+    }
+  ],
+  "guards": [
+    {
+      "name": "g",
+      "ok": false
+    },
+    {
+      "name": "h",
+      "ok": true,
+      "detail": "x"
+    }
+  ]
+}

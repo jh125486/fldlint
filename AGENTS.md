@@ -17,10 +17,12 @@ does, see CONTRIBUTING.md).
 - `js/`: JS/TS packages (npm workspace). Owns the only YAML loader/validator.
 - `go/`: Go analyzer and tools (`go/internal/spec`, `go/internal/fingerprint`).
 - `java/`: OpenRewrite recipes, Maven wrapper `java/mvnw` (JDK 21).
+- `tools/`: repository tooling, a separate Go module (standard library only;
+  `tools/cmd/<name>` per program, `tools/internal/` shared). Not released.
 - `spec/`: shared source of truth.
   - `rules.yaml`, `schema/`, `fixtures/` (`case.yaml` per case), `probes/yaml/`
   - `contracts/`: output format, fingerprint, baseline, SARIF, placeholders,
-    exit codes, validation parity
+    exit codes, validation parity, invalid UTF-8
   - `generated/spec.json`: generated, committed
 - `docs/adr/`: accepted decisions (immutable; supersede, do not edit).
 
@@ -45,6 +47,7 @@ Run from the repo root; `task --list` shows all tasks (table in CONTRIBUTING.md)
 - `task parity`: JS and Go fingerprint/baseline output must be byte-identical.
 - `task spec:gen`, `task spec:check`, `task spec:tags`.
 - `task java:lint`, `task java:test` (JDK 21 and `unzip` required).
+- `task tools:test`, `task tools:lint`: when you change `tools/` (both run in `task check:go`).
 - `task workflows:lint`: only when you change `.github/workflows`.
 - No JDK: `FLDLINT_SKIP_JAVA=1 task check` skips the Java tasks (CI sets this
   where no JDK is available; Java runs in a separate path-filtered job).
@@ -101,6 +104,17 @@ Assign the issue to the owner (`jh125486`) when you start work.
 Adding any dependency, GitHub Action or tool needs owner approval first, and
 it must be the latest stable version. Pin Actions as the repo already does
 (see `.github/workflows/ci.yml`).
+
+## Scripts
+
+Scripts are discouraged. Logic lives in `Taskfile.yml` tasks; workflows and
+humans call `task ...`, never a script path. Adding any new `.sh`, `.mjs`,
+`.cjs` or other loose program needs explicit owner approval. When one is
+unavoidable it still runs only through a task and keeps its tests. The one
+owner-accepted exception is the privileged job of
+`dependabot-auto-merge.yml`, which runs the hash-checked verifier binaries a
+build job produced, by path (see CONTRIBUTING.md, "Dependabot auto-merge").
+Coder briefs must state this rule.
 
 ## Decisions
 

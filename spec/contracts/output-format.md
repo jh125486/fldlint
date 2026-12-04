@@ -39,6 +39,17 @@ flags described here are the JS/TS (ESLint-style) tools'; the Go tools use the
   skip: it uses the rule's own `message` (key substituted), suffixed with
   `[no-fix: comment]`, and carries no `skip`. In `json` it has an optional
   `noFix: "comment"` field (absent otherwise; additive, `version` stays 1).
+  The Go engine alone has a second reason, `[no-fix: encoding]` /
+  `noFix: "encoding"`: the file starts with a UTF-8 BOM or contains a CR
+  (CRLF or mixed endings). The x/tools fix driver (`-fix`, `go vet -fix`,
+  `go fix`) gofmts the whole file after applying edits, which would drop the
+  BOM and rewrite every line ending as LF, so the finding is reported with no
+  fix. JS and Java have no such step and never emit it; it is not in the
+  fixture schema, so no shared fixture uses it.
+  A file-level diagnostic is suffixed `[file: <kind>]` (today only
+  `invalid-utf8`, see [invalid-utf8.md](invalid-utf8.md)); it is not a finding
+  and has no skip category. The suffixes `[skip: ...]`, `[no-fix: ...]` and
+  `[file: ...]` are the only ones.
   Engines that do not emit `json` or `sarif` yet only emit the text form.
 - `json`: a single JSON document on stdout:
   `{"version": 1, "findings": [...], "summary": {"errors": n, "warnings": n, "info": n, "baselined": n}}`.

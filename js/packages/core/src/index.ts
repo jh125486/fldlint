@@ -1,9 +1,12 @@
 export * from "./callsite.js";
-export { detect, type ScopeManager } from "./detect.js";
+export { detect, moduleExports, isRelativeSpecifier, type ScopeManager, type ClientImports, type ClientKind, type ModuleExports, type ReExport } from "./detect.js";
+export { exportedClients, clientImportsFor, MAX_REEXPORT_DEPTH, type ModuleHost, type ModuleCache } from "./modules.js";
 export { plan } from "./planner.js";
 export { expand } from "./expand.js";
 export { applyEdits, nonOverlapping } from "./edits.js";
 export { parseSource, type Parsed } from "./parse.js";
 export { analyze, rewrite, type Finding } from "./analyze.js";
 export { fingerprint, normalizePath, assignOccurrences, staticFingerprintKey, type FingerprintInput, type Positioned } from "./fingerprint.js";
+export { isValidUtf8, mayBeInvalidUtf8, INVALID_UTF8_MESSAGE, UNVERIFIED_UTF8_MESSAGE } from "./utf8.js";
 export { readBaseline, writeBaseline, parseBaseline, formatBaseline, BaselineError } from "./baseline.js";
+export { nodeModuleHost, resolveRelative } from "./node-host.js";

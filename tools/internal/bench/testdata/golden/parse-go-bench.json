@@ -1,0 +1,308 @@
+[
+  {
+    "lang": "go",
+    "name": "conformance/DetectSite/static-key",
+    "iterations": 1,
+    "metrics": {},
+    "ns_per_op": 25792,
+    "bytes_per_op": 4776,
+    "allocs_per_op": 51
+  },
+  {
+    "lang": "go",
+    "name": "conformance/DetectSite/dynamic-key",
+    "iterations": 1,
+    "metrics": {},
+    "ns_per_op": 27875,
+    "bytes_per_op": 4760,
+    "allocs_per_op": 49
+  },
+  {
+    "lang": "go",
+    "name": "conformance/DetectSite/method-expression",
+    "iterations": 1,
+    "metrics": {},
+    "ns_per_op": 25833,
+    "bytes_per_op": 3976,
+    "allocs_per_op": 38
+  },
+  {
+    "lang": "go",
+    "name": "conformance/DetectSite/ctx-method",
+    "iterations": 1,
+    "metrics": {},
+    "ns_per_op": 26584,
+    "bytes_per_op": 4104,
+    "allocs_per_op": 40
+  },
+  {
+    "lang": "go",
+    "name": "conformance/DetectSite/parenthesized-key",
+    "iterations": 1,
+    "metrics": {},
+    "ns_per_op": 23000,
+    "bytes_per_op": 4776,
+    "allocs_per_op": 51
+  },
+  {
+    "lang": "go",
+    "name": "conformance/Plan/static-key",
+    "iterations": 1,
+    "metrics": {},
+    "ns_per_op": 4875,
+    "bytes_per_op": 1368,
+    "allocs_per_op": 12
+  },
+  {
+    "lang": "go",
+    "name": "conformance/Plan/dynamic-key",
+    "iterations": 1,
+    "metrics": {},
+    "ns_per_op": 583,
+    "bytes_per_op": 0,
+    "allocs_per_op": 0
+  },
+  {
+    "lang": "go",
+    "name": "conformance/Plan/method-expression",
+    "iterations": 1,
+    "metrics": {},
+    "ns_per_op": 833,
+    "bytes_per_op": 0,
+    "allocs_per_op": 0
+  },
+  {
+    "lang": "go",
+    "name": "conformance/Plan/ctx-method",
+    "iterations": 1,
+    "metrics": {},
+    "ns_per_op": 5000,
+    "bytes_per_op": 1368,
+    "allocs_per_op": 12
+  },
+  {
+    "lang": "go",
+    "name": "conformance/Plan/parenthesized-key",
+    "iterations": 1,
+    "metrics": {},
+    "ns_per_op": 4875,
+    "bytes_per_op": 1368,
+    "allocs_per_op": 12
+  },
+  {
+    "lang": "go",
+    "name": "conformance/AnalyzerPackage/calls=1",
+    "iterations": 1,
+    "metrics": {
+      "ns/call": 59667
+    },
+    "ns_per_op": 59667,
+    "input": {
+      "unit": "calls",
+      "size": 1
+    },
+    "bytes_per_op": 16216,
+    "allocs_per_op": 146
+  },
+  {
+    "lang": "go",
+    "name": "conformance/AnalyzerPackage/calls=10",
+    "iterations": 1,
+    "metrics": {
+      "ns/call": 11442
+    },
+    "ns_per_op": 114417,
+    "input": {
+      "unit": "calls",
+      "size": 10
+    },
+    "bytes_per_op": 73904,
+    "allocs_per_op": 384
+  },
+  {
+    "lang": "go",
+    "name": "conformance/AnalyzerPackage/calls=100",
+    "iterations": 1,
+    "metrics": {
+      "ns/call": 3060
+    },
+    "ns_per_op": 305959,
+    "input": {
+      "unit": "calls",
+      "size": 100
+    },
+    "bytes_per_op": 495624,
+    "allocs_per_op": 2361
+  },
+  {
+    "lang": "go",
+    "name": "conformance/AnalyzerPackage/calls=1000",
+    "iterations": 1,
+    "metrics": {
+      "ns/call": 3180
+    },
+    "ns_per_op": 3179542,
+    "input": {
+      "unit": "calls",
+      "size": 1000
+    },
+    "bytes_per_op": 6189096,
+    "allocs_per_op": 23133
+  },
+  {
+    "lang": "go",
+    "name": "conformance/AnalyzerPackage/funcs=1",
+    "iterations": 1,
+    "metrics": {
+      "ns/call": 51083
+    },
+    "ns_per_op": 51083,
+    "input": {
+      "unit": "calls",
+      "size": 1
+    },
+    "bytes_per_op": 16216,
+    "allocs_per_op": 146
+  },
+  {
+    "lang": "go",
+    "name": "conformance/AnalyzerPackage/funcs=10",
+    "iterations": 1,
+    "metrics": {
+      "ns/call": 10238
+    },
+    "ns_per_op": 102375,
+    "input": {
+      "unit": "calls",
+      "size": 10
+    },
+    "bytes_per_op": 95224,
+    "allocs_per_op": 427
+  },
+  {
+    "lang": "go",
+    "name": "conformance/AnalyzerPackage/funcs=100",
+    "iterations": 1,
+    "metrics": {
+      "ns/call": 5237
+    },
+    "ns_per_op": 523667,
+    "input": {
+      "unit": "calls",
+      "size": 100
+    },
+    "bytes_per_op": 964544,
+    "allocs_per_op": 2696
+  },
+  {
+    "lang": "go",
+    "name": "conformance/AnalyzerPackage/funcs=1000",
+    "iterations": 1,
+    "metrics": {
+      "ns/call": 6382
+    },
+    "ns_per_op": 6382250,
+    "input": {
+      "unit": "calls",
+      "size": 1000
+    },
+    "bytes_per_op": 9685584,
+    "allocs_per_op": 26211
+  },
+  {
+    "lang": "go",
+    "name": "internal/sarif/Convert/files=100",
+    "iterations": 1,
+    "metrics": {
+      "MB/s": 5.28,
+      "ns/diag": 33545
+    },
+    "ns_per_op": 3354542,
+    "input": {
+      "unit": "diags",
+      "size": 100
+    },
+    "bytes_per_op": 1363800,
+    "allocs_per_op": 11979
+  },
+  {
+    "lang": "go",
+    "name": "internal/sarif/Convert/files=1000",
+    "iterations": 1,
+    "metrics": {
+      "MB/s": 8.23,
+      "ns/diag": 21634
+    },
+    "ns_per_op": 21634417,
+    "input": {
+      "unit": "diags",
+      "size": 1000
+    },
+    "bytes_per_op": 20444280,
+    "allocs_per_op": 120792
+  },
+  {
+    "lang": "go",
+    "name": "internal/sarif/Convert/files=10000",
+    "iterations": 1,
+    "metrics": {
+      "MB/s": 9.55,
+      "ns/diag": 18830
+    },
+    "ns_per_op": 188303208,
+    "input": {
+      "unit": "diags",
+      "size": 10000
+    },
+    "bytes_per_op": 207157264,
+    "allocs_per_op": 1206772
+  },
+  {
+    "lang": "go",
+    "name": "internal/sarif/Convert/onefile=100",
+    "iterations": 1,
+    "metrics": {
+      "MB/s": 10.33,
+      "ns/diag": 17354
+    },
+    "ns_per_op": 1735417,
+    "input": {
+      "unit": "diags",
+      "size": 100
+    },
+    "bytes_per_op": 1237528,
+    "allocs_per_op": 11977
+  },
+  {
+    "lang": "go",
+    "name": "internal/sarif/Convert/onefile=1000",
+    "iterations": 1,
+    "metrics": {
+      "MB/s": 9.78,
+      "ns/diag": 18497
+    },
+    "ns_per_op": 18497084,
+    "input": {
+      "unit": "diags",
+      "size": 1000
+    },
+    "bytes_per_op": 20659752,
+    "allocs_per_op": 120245
+  },
+  {
+    "lang": "go",
+    "name": "internal/sarif/Convert/onefile=10000",
+    "iterations": 1,
+    "metrics": {
+      "MB/s": 9.75,
+      "ns/diag": 18656
+    },
+    "ns_per_op": 186558875,
+    "input": {
+      "unit": "diags",
+      "size": 10000
+    },
+    "bytes_per_op": 208986288,
+    "allocs_per_op": 1200613
+  }
+]

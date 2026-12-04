@@ -14,16 +14,28 @@ name: Dependabot auto-merge
 # uses `pull_request` with `contents: write` and `pull-requests: write` for
 # `gh pr merge --auto`. So `pull_request` (not `pull_request_target`) is enough.
 #
-# Post-merge push workflows may not run for these merges (events caused by
-# GITHUB_TOKEN do not start workflows); this is unverified for asynchronous
-# auto-merge armed by github-actions. After the first auto-merged bump, check
-# whether ci.yml and codeql.yml ran on main and update CONTRIBUTING.md.
+# Post-merge push workflows (ci.yml, codeql.yml) do NOT run for these merges
+# (events caused by GITHUB_TOKEN do not start workflows). See CONTRIBUTING.md,
+# "Dependabot auto-merge", for why that is acceptable.
 #
 # Any event on a Dependabot PR whose sender is not Dependabot (a person or agent
 # pushing a commit, editing the PR) disarms auto-merge via the `disarm` job, so
 # a human edit to a Dependabot branch needs a normal manual merge. Runs of this
 # workflow are serialized per PR and the newer event cancels the older one, so
 # the latest event decides.
+#
+# Two jobs verify and merge. `build-verifier` has a read-only token and no
+# secrets: it builds the two Go verifiers (tools/cmd/verify-pr-commits and
+# tools/cmd/verify-action-pins) from the PR's BASE commit and publishes their
+# sha256 as job outputs, a channel apart from the artifact that carries the
+# binaries. `auto-merge` holds the write token: it downloads the artifact,
+# recomputes the hashes and fails closed unless they equal the job outputs, and
+# only then runs the verified binaries and arms auto-merge. Task and Go are
+# never installed in the privileged job. The privileged job runs the verifier
+# binaries by path, which is the one place a workflow does not go through
+# `task` (the owner accepted that exception; see CONTRIBUTING.md).
+# The structure test (tools/internal/automerge, run by
+# `task workflows:test`) pins both jobs, this header and the `disarm` job.
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
@@ -35,12 +47,97 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Builds the verifiers without any write access. Same gate as the privileged
+  # job, so a person's push to a Dependabot branch builds nothing.
+  build-verifier:
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]'
+      && github.event.sender.id == 49699333
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      commits-sha256: ${{ steps.hash.outputs.commits-sha256 }}
+      pins-sha256: ${{ steps.hash.outputs.pins-sha256 }}
+    steps:
+      # Trusted sources from the base commit, never from the PR head: only the
+      # Go module and the root Taskfile are checked out (non-cone mode).
+      - name: Check out the verifier sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          sparse-checkout: |
+            /tools/
+            /Taskfile.yml
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      # Same pin as ci.yml. An exact version needs no GitHub API call, so no
+      # token is passed (repo-token only resolves partial versions like 3.x).
+      - name: Install Task
+        uses: arduino/setup-task@c0bc642852239c2689f73f4ea6459c29405f3c52 # v3.0.0
+        with:
+          version: 3.54.0
+
+      # setup-task downloads the binary at run time and the release is mutable,
+      # so check it against a recorded hash before it builds anything: a
+      # compromised Task would build a malicious verifier that the privileged
+      # job trusts. A mismatch fails the job closed. Update the hash together
+      # with the version above (see CONTRIBUTING.md, "Dependabot auto-merge").
+      - name: Verify the Task binary
+        run: |
+          set -euo pipefail
+          # Task 3.54.0 linux_amd64 binary (task_linux_amd64.tar.gz)
+          echo "f00f13e91018d0aa8d4b5dc59ec5b523d0f8941760e33276ea31af7eb86fd61f  $(command -v task)" | sha256sum -c -
+
+      # Go comes from go.dev, not from setup-go (which verifies no hash and reads
+      # a manifest from a mutable branch): the archive is checked against the
+      # sha256 go.dev publishes before it is extracted, and put first on the PATH
+      # after every third-party step, right before the build. A mismatch fails
+      # the job closed. The
+      # version is the `go` directive of tools/go.mod; update the version and the
+      # hash together (see CONTRIBUTING.md, "Dependabot auto-merge").
+      - name: Install Go from go.dev
+        run: |
+          set -euo pipefail
+          # Go 1.26.0 linux_amd64 (sha256 as published at https://go.dev/dl/)
+          curl -fsSLo "$RUNNER_TEMP/go.tgz" https://go.dev/dl/go1.26.0.linux-amd64.tar.gz
+          echo "aac1b08a0fb0c4e0a7c1555beb7b59180b05dfc5a3d62e40e9de90cd42f88235  $RUNNER_TEMP/go.tgz" | sha256sum -c -
+          tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/go.tgz"
+          echo "$RUNNER_TEMP/go/bin" >> "$GITHUB_PATH"
+
+      - name: Build the verifiers
+        run: task verifiers:build
+
+      - name: Hash the verifiers
+        id: hash
+        run: |
+          set -euo pipefail
+          commits=$(sha256sum tmp/bin/verify-pr-commits)
+          pins=$(sha256sum tmp/bin/verify-action-pins)
+          echo "commits-sha256=${commits%% *}" >> "$GITHUB_OUTPUT"
+          echo "pins-sha256=${pins%% *}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the verifiers
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dependabot-verifiers
+          path: tmp/bin/
+          if-no-files-found: error
+          retention-days: 1
+
   auto-merge:
     # Both the PR author and the actor of this event must be Dependabot (the
     # event sender is matched by its numeric id, 49699333, as zizmor requires), so a
-    # person pushing onto a Dependabot branch does not run this job.
+    # person pushing onto a Dependabot branch does not run this job. !cancelled()
+    # lets the job run when build-verifier failed, so the failure() step at the
+    # end still disarms an auto-merge armed by an earlier run; the hash check
+    # below then fails closed on a build that did not succeed.
+    needs: build-verifier
     if: >-
-      github.event.pull_request.user.login == 'dependabot[bot]'
+      !cancelled()
+      && github.event.pull_request.user.login == 'dependabot[bot]'
       && github.event.sender.id == 49699333
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -48,10 +145,34 @@ jobs:
       contents: write
       pull-requests: write
     steps:
+      # pull_request runs this file from the PR's merge commit, so a Dependabot
+      # bump of an action used in it would run the NEW action code (here, with
+      # the write token) before verify-action-pins looks at it. A PR that
+      # touches this workflow is therefore never auto-merged: this first step
+      # marks the run ineligible (nothing after it runs an action or a
+      # verifier, and the last step disarms), and an error listing the files
+      # counts as touched. Dependabot only edits `uses:` lines, so it cannot
+      # change this step. Such a bump needs a manual merge.
+      - name: Check that the pull request leaves this workflow alone
+        id: files
+        env:
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          touched=true
+          if files=$(gh api "repos/${REPO}/pulls/${PR_NUMBER}/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)') \
+            && ! grep -qxF '.github/workflows/dependabot-auto-merge.yml' <<<"$files"; then
+            touched=false
+          fi
+          echo "touched=$touched" >> "$GITHUB_OUTPUT"
+
       # fetch-metadata only inspects the first commit; the commit check below
       # covers the rest.
       - name: Fetch Dependabot metadata
         id: metadata
+        if: steps.files.outputs.touched == 'false'
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -78,14 +199,31 @@ jobs:
           echo "eligible=$eligible" >> "$GITHUB_OUTPUT"
           echo "pins=$([ "$ECOSYSTEM" = github_actions ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
-      # Trusted scripts from the base commit, never from the PR head.
-      - name: Check out verification scripts
+      - name: Download the verifiers
         if: steps.gate.outputs.eligible == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
-          sparse-checkout: .github/scripts
-          persist-credentials: false
+          name: dependabot-verifiers
+          path: ${{ runner.temp }}/verifiers
+
+      # The artifact travels through GitHub's storage; the hashes travel as job
+      # outputs. Both must agree, and the binaries run only after they do. A
+      # mismatch, a missing hash or a build that did not succeed fails the job
+      # closed.
+      - name: Check the verifiers against the build job's hashes
+        if: steps.gate.outputs.eligible == 'true'
+        env:
+          BUILD_RESULT: ${{ needs.build-verifier.result }}
+          COMMITS_SHA256: ${{ needs.build-verifier.outputs.commits-sha256 }}
+          PINS_SHA256: ${{ needs.build-verifier.outputs.pins-sha256 }}
+        run: |
+          set -euo pipefail
+          [ "$BUILD_RESULT" = success ] || { echo "::error::the build-verifier job did not succeed"; exit 1; }
+          hex='^[0-9a-f]{64}$'
+          [[ $COMMITS_SHA256 =~ $hex && $PINS_SHA256 =~ $hex ]] || { echo "::error::the build job did not report both hashes"; exit 1; }
+          dir="$RUNNER_TEMP/verifiers"
+          printf '%s  %s\n' "$COMMITS_SHA256" "$dir/verify-pr-commits" "$PINS_SHA256" "$dir/verify-action-pins" | sha256sum -c -
+          chmod 500 "$dir/verify-pr-commits" "$dir/verify-action-pins"
 
       - name: Verify every commit is a verified Dependabot commit
         if: steps.gate.outputs.eligible == 'true'
@@ -96,7 +234,7 @@ jobs:
         run: |
           set -euo pipefail
           gh api "repos/${REPO}/pulls/${PR_NUMBER}/commits" --paginate --slurp \
-            | node .github/scripts/verify-pr-commits.mjs
+            | "$RUNNER_TEMP/verifiers/verify-pr-commits"
 
       - name: Verify action pins match upstream tags
         if: steps.gate.outputs.eligible == 'true' && steps.gate.outputs.pins == 'true'
@@ -105,7 +243,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          gh pr diff "$PR_URL" | node .github/scripts/verify-action-pins.mjs
+          gh pr diff "$PR_URL" | "$RUNNER_TEMP/verifiers/verify-action-pins"
 
       - name: Enable squash auto-merge
         if: steps.gate.outputs.eligible == 'true'

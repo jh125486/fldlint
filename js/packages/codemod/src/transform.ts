@@ -1,3 +1,4 @@
+import { isAbsolute } from "node:path";
 import { runCodemod } from "./run.js";
 
 /** The slice of Codemod's `SgRoot` this transform uses. */
@@ -20,7 +21,9 @@ function displayPath(name: string, targetDir?: string): string {
  */
 export default function transform(sg: SgRootLike, options?: { targetDir?: string }): string | null {
   const source = sg.source ? sg.source() : sg.root().text();
-  const { output, reports } = runCodemod(source, displayPath(sg.filename(), options?.targetDir));
+  const name = sg.filename();
+  // The absolute path lets core follow relative imports (ADR 013); a bare name cannot.
+  const { output, reports } = runCodemod(source, displayPath(name, options?.targetDir), undefined, isAbsolute(name) ? name : undefined);
   for (const line of reports) console.log(line);
   return output;
 }

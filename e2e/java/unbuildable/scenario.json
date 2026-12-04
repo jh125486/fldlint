@@ -1,5 +1,5 @@
 {
-  "description": "A project that does not compile before the run: a UTF-8 BOM, invalid UTF-8 in a comment, and a syntax error, next to a good file. The no-fork goals (which do not compile first) process every parseable file, report the file with the syntax error, and leave it untouched; the build is no worse afterwards. Records current behaviour, not desired: the invalid UTF-8 byte becomes U+FFFD (#99).",
+  "description": "A project that does not compile before the run: a UTF-8 BOM, invalid UTF-8 in a comment, and a syntax error, next to a good file. The no-fork goals (which do not compile first) process every parseable file, report the file with the syntax error, and leave it untouched; the build is no worse afterwards. The invalid UTF-8 file is skipped, left byte for byte unchanged and reported with a warning (spec/contracts/invalid-utf8.md).",
   "steps": [
     {
       "name": "compile-before",
@@ -25,7 +25,8 @@
       "noRecord": true,
       "patch": "target/rewrite/rewrite.patch",
       "contains": [
-        "There were problems parsing src/main/java/e2e/edge/Syntax.java"
+        "There were problems parsing src/main/java/e2e/edge/Syntax.java",
+        "src/main/java/e2e/edge/Latin1.java: File is not valid UTF-8; not analyzed, left unchanged [file: invalid-utf8]"
       ],
       "tree": "unchanged"
     },
@@ -39,7 +40,8 @@
       "exit": 0,
       "noRecord": true,
       "contains": [
-        "There were problems parsing src/main/java/e2e/edge/Syntax.java"
+        "There were problems parsing src/main/java/e2e/edge/Syntax.java",
+        "src/main/java/e2e/edge/Latin1.java: File is not valid UTF-8; not analyzed, left unchanged [file: invalid-utf8]"
       ],
       "tree": "fixed"
     },

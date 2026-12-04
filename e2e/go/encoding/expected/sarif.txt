@@ -43,7 +43,8 @@ exit: 0
             "fldlint/fingerprint": "61aca04fbd408498f1e150aa8060adc7"
           },
           "properties": {
-            "risk": "low"
+            "risk": "low",
+            "noFix": "encoding"
           }
         },
         {
@@ -70,7 +71,8 @@ exit: 0
             "fldlint/fingerprint": "427c2d6a14b16ea91612750267cddab7"
           },
           "properties": {
-            "risk": "low"
+            "risk": "low",
+            "noFix": "encoding"
           }
         },
         {
