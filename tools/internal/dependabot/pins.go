@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -14,13 +15,13 @@ import (
 
 var (
 	shaRe = regexp.MustCompile(`^[0-9a-f]{40}$`)
-	// usesRe matches an added `uses:` line of a unified diff; the character
-	// classes are JavaScript's \s and \S so the parse is the one the Node
-	// verifier did.
-	usesRe = regexp.MustCompile(`^\+[` + jsSpace + `]*(?:-[` + jsSpace + `]+)?uses:[` + jsSpace + `]*([^` + jsSpace + `]+?)[` + jsSpace + `]*(?:#[` + jsSpace + `]*([^` + jsSpace + `]+))?[` + jsSpace + `]*$`)
+	// usesRe matches an added `uses:` line of a unified diff. Only ASCII
+	// whitespace separates its parts: a line with any other space character
+	// (a no-break space, say) does not parse and is reported by looseUsesRe.
+	usesRe = regexp.MustCompile(`^\+\s*(?:-\s+)?uses:\s*(\S+?)\s*(?:#\s*(\S+))?\s*$`)
 	// looseUsesRe is anything that looks like a `uses` key (flow style, quoted
 	// key, trailing text) but did not parse strictly: that is an error (fail closed).
-	looseUsesRe = regexp.MustCompile(`\buses[` + jsSpace + `]*["']?[` + jsSpace + `]*:`)
+	looseUsesRe = regexp.MustCompile(`\buses\s*["']?\s*:`)
 	ownerRe     = regexp.MustCompile(`^[A-Za-z0-9-]+$`)
 	repoRe      = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 	versionRe   = regexp.MustCompile(`^v?\d+(\.\d+)*[-+.\w]*$`)
@@ -43,7 +44,7 @@ func ParseChangedUses(diff string) (entries []Entry, errs []string) {
 		m := usesRe.FindStringSubmatchIndex(line)
 		if m == nil {
 			if looseUsesRe.MatchString(line) {
-				errs = append(errs, "unparsable uses line: "+jsTrim(line[1:]))
+				errs = append(errs, "unparsable uses line: "+strings.TrimSpace(line[1:]))
 			}
 			continue
 		}
@@ -64,6 +65,7 @@ func ParseChangedUses(diff string) (entries []Entry, errs []string) {
 			errs = append(errs, "no @ref in: "+ref)
 			continue
 		}
+		// owner/repo, with an optional action subpath that is ignored.
 		parts := strings.Split(ref[:at], "/")
 		owner, repo := parts[0], ""
 		if len(parts) > 1 {
@@ -87,10 +89,10 @@ func ParseChangedUses(diff string) (entries []Entry, errs []string) {
 	return entries, errs
 }
 
-// Object is the `object` of a git ref or tag API response. Fields hold the
-// decoded JSON value (a missing key is the undefined value).
+// Object is the `object` of a git ref or tag API response.
 type Object struct {
-	Type, SHA any
+	Type string `json:"type"`
+	SHA  string `json:"sha"`
 }
 
 // API reads the two GitHub git endpoints the pin check needs.
@@ -113,18 +115,17 @@ func ResolveTagCommit(ctx context.Context, e Entry, api API) (string, error) {
 		return "", err
 	}
 	for i := 0; i < maxTagDepth && obj.Type == "tag"; i++ {
-		if obj, err = api.GetTag(ctx, e.Owner, e.Repo, jsString(obj.SHA)); err != nil {
+		if obj, err = api.GetTag(ctx, e.Owner, e.Repo, obj.SHA); err != nil {
 			return "", err
 		}
 	}
 	if obj.Type != "commit" {
-		return "", fmt.Errorf("tag %s of %s/%s resolves to %s", e.Tag, e.Owner, e.Repo, jsString(obj.Type))
+		return "", fmt.Errorf("tag %s of %s/%s resolves to %q", e.Tag, e.Owner, e.Repo, obj.Type)
 	}
-	sha, ok := obj.SHA.(string)
-	if !ok {
-		return "", toLowerCaseError(obj.SHA)
+	if obj.SHA == "" {
+		return "", fmt.Errorf("tag %s of %s/%s has no commit sha", e.Tag, e.Owner, e.Repo)
 	}
-	return strings.ToLower(sha), nil
+	return strings.ToLower(obj.SHA), nil
 }
 
 // VerifyDiff returns the problems of a pull request diff: every added pin must
@@ -158,7 +159,7 @@ func RunPins(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, api
 		writeProblems(stderr, []string{"cannot read the diff: " + err.Error()})
 		return 1
 	}
-	if problems := VerifyDiff(ctx, decodeUTF8(raw), api); len(problems) > 0 {
+	if problems := VerifyDiff(ctx, string(raw), api); len(problems) > 0 {
 		writeProblems(stderr, problems)
 		return 1
 	}
@@ -188,22 +189,12 @@ type GH struct {
 
 // GetRef implements API.
 func (g GH) GetRef(ctx context.Context, owner, repo, tag string) (Object, error) {
-	return g.get(ctx, "repos/"+owner+"/"+repo+"/git/ref/tags/"+encodeURIComponent(tag))
+	return g.get(ctx, "repos/"+owner+"/"+repo+"/git/ref/tags/"+url.PathEscape(tag))
 }
 
 // GetTag implements API.
 func (g GH) GetTag(ctx context.Context, owner, repo, sha string) (Object, error) {
-	return g.get(ctx, "repos/"+owner+"/"+repo+"/git/tags/"+sha)
-}
-
-// toLowerCaseError is the TypeError the Node verifier raised for a commit
-// object without a string sha.
-func toLowerCaseError(v any) error {
-	switch v.(type) {
-	case nil, undefinedValue:
-		return jsError("Cannot read properties of " + jsString(v) + " (reading 'toLowerCase')")
-	}
-	return jsError("obj.sha.toLowerCase is not a function")
+	return g.get(ctx, "repos/"+owner+"/"+repo+"/git/tags/"+url.PathEscape(sha))
 }
 
 func (g GH) get(ctx context.Context, path string) (Object, error) {
@@ -213,40 +204,16 @@ func (g GH) get(ctx context.Context, path string) (Object, error) {
 	}
 	out, errOut, err := run(ctx, "api", path)
 	if err != nil {
-		return Object{}, commandError(path, errOut, err)
+		return Object{}, fmt.Errorf("gh api %s failed: %w: %s", path, err, bytes.TrimSpace(errOut))
 	}
-	text := decodeUTF8(out)
-	if strings.Trim(text, " \t\n\r") == "" {
-		return Object{}, jsError("Unexpected end of JSON input")
+	var body struct {
+		Object *Object `json:"object"`
 	}
-	var body any
-	if err := json.Unmarshal([]byte(text), &body); err != nil {
-		return Object{}, err
+	if err := json.Unmarshal(out, &body); err != nil {
+		return Object{}, fmt.Errorf("gh api %s: %w", path, err)
 	}
-	// gh(path).object, then obj.type and obj.sha, as the Node verifier read them.
-	raw, err := property(body, "object")
-	if err != nil {
-		return Object{}, err
+	if body.Object == nil {
+		return Object{}, errors.New("gh api " + path + ": the response has no object")
 	}
-	typ, err := property(raw, "type")
-	if err != nil {
-		return Object{}, err
-	}
-	sha, err := property(raw, "sha")
-	if err != nil {
-		return Object{}, err
-	}
-	return Object{Type: typ, SHA: sha}, nil
-}
-
-// commandError words a failed gh run the way Node's execFileSync did.
-func commandError(path string, stderr []byte, err error) error {
-	if errors.Is(err, exec.ErrNotFound) {
-		return jsError("spawnSync gh ENOENT")
-	}
-	var exit *exec.ExitError
-	if errors.As(err, &exit) {
-		return jsError("Command failed: gh api " + path + "\n" + decodeUTF8(stderr))
-	}
-	return err
+	return *body.Object, nil
 }

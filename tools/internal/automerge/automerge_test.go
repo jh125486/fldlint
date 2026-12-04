@@ -80,6 +80,11 @@ const (
 	enableStep    = "      - name: Enable squash auto-merge\n"
 )
 
+const (
+	goStep    = "      - name: Install Go from go.dev\n"
+	filesStep = "      - name: Check that the pull request leaves this workflow alone\n"
+)
+
 // betweenSteps returns the text of the workflow from start up to (not including) end.
 func between(t *testing.T, s, start, end string) string {
 	t.Helper()
@@ -107,9 +112,9 @@ func TestCheck(t *testing.T) {
 		{"fetch-metadata SHA bump", func(t *testing.T, f *files) {
 			f.workflow = replace(t, f.workflow, "dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0", "dependabot/fetch-metadata@"+otherSHA+" # v3.2.0", 0)
 		}, ""},
-		{"setup-go bump together with ci.yml", func(t *testing.T, f *files) {
-			f.workflow = replace(t, f.workflow, "actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0", "actions/setup-go@"+otherSHA+" # v7.2.0", 0)
-			f.ci = strings.ReplaceAll(f.ci, "actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0", "actions/setup-go@"+otherSHA+" # v7.2.0")
+		{"checkout bump together with ci.yml", func(t *testing.T, f *files) {
+			f.workflow = replace(t, f.workflow, "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1", "actions/checkout@"+otherSHA+" # v7.0.2", 0)
+			f.ci = strings.ReplaceAll(f.ci, "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1", "actions/checkout@"+otherSHA+" # v7.0.2")
 		}, ""},
 		{"artifact actions bump together with release-npm.yml", func(t *testing.T, f *files) {
 			f.workflow = replace(t, f.workflow, "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2", "actions/upload-artifact@"+otherSHA+" # v7.0.3", 0)
@@ -235,19 +240,77 @@ func TestCheck(t *testing.T) {
 			step := between(t, f.workflow, "      - name: Verify the Task binary\n", "      - name: Build the verifiers\n")
 			f.workflow = replace(t, f.workflow, step, "", 0)
 		}, "build-verifier steps are"},
-		{"the toolchain hash step removed", func(t *testing.T, f *files) {
-			step := between(t, f.workflow, "      - name: Verify the Go toolchain\n", "      - name: Install Task\n")
+		{"the Go step removed", func(t *testing.T, f *files) {
+			step := between(t, f.workflow, goStep, "      - name: Build the verifiers\n")
 			f.workflow = replace(t, f.workflow, step, "", 0)
 		}, "build-verifier steps are"},
+		{"setup-go back in the build job", func(t *testing.T, f *files) {
+			step := between(t, f.workflow, goStep, "      - name: Build the verifiers\n")
+			f.workflow = replace(t, f.workflow, step, "      - name: Install Go from go.dev\n        uses: actions/setup-go@"+otherSHA+" # v7.1.0\n        with:\n          go-version-file: tools/go.mod\n", 0)
+		}, "unexpected action"},
+		{"the Go archive is not checked", func(t *testing.T, f *files) {
+			f.workflow = replace(t, f.workflow, "$RUNNER_TEMP/go.tgz\" | sha256sum -c -\n", "$RUNNER_TEMP/go.tgz\" | sha256sum -c - || true\n", 0)
+		}, "does not match the expected text"},
+		{"the Go hash check dropped", func(t *testing.T, f *files) {
+			f.workflow = replace(t, f.workflow, "          echo \"aac1b08a0fb0c4e0a7c1555beb7b59180b05dfc5a3d62e40e9de90cd42f88235  $RUNNER_TEMP/go.tgz\" | sha256sum -c -\n", "", 0)
+		}, "does not match the expected text"},
+		{"the Go step moved before the Task check", func(t *testing.T, f *files) {
+			step := between(t, f.workflow, goStep, "      - name: Build the verifiers\n")
+			f.workflow = replace(t, f.workflow, step, "", 0)
+			f.workflow = replace(t, f.workflow, "      - name: Install Task\n", step+"      - name: Install Task\n", 0)
+		}, "must come before step"},
+		{"the Task hash check after the build", func(t *testing.T, f *files) {
+			step := between(t, f.workflow, "      - name: Verify the Task binary\n", goStep)
+			f.workflow = replace(t, f.workflow, step, "", 0)
+			f.workflow = replace(t, f.workflow, "      - name: Hash the verifiers\n", step+"      - name: Hash the verifiers\n", 0)
+		}, "must come before step"},
+		{"the Go step after the build", func(t *testing.T, f *files) {
+			step := between(t, f.workflow, goStep, "      - name: Build the verifiers\n")
+			f.workflow = replace(t, f.workflow, step, "", 0)
+			f.workflow = replace(t, f.workflow, "      - name: Hash the verifiers\n", step+"      - name: Hash the verifiers\n", 0)
+		}, "must come before step"},
+		{"the Go version in the URL differs from the comment", func(t *testing.T, f *files) {
+			f.workflow = replace(t, f.workflow, "dl/go1.26.0.linux-amd64.tar.gz", "dl/go1.26.1.linux-amd64.tar.gz", 0)
+		}, "the Go step names"},
+		{"the hash check step removed", func(t *testing.T, f *files) {
+			step := between(t, f.workflow, hashStep, verifyCommits)
+			f.workflow = replace(t, f.workflow, step, "", 0)
+		}, "auto-merge steps are"},
+
+		// The file-list step.
+		{"the file-list step removed", func(t *testing.T, f *files) {
+			step := between(t, f.workflow, filesStep, "      - name: Fetch Dependabot metadata\n")
+			f.workflow = replace(t, f.workflow, step, "", 0)
+		}, "auto-merge steps are"},
+		{"the file-list step moved after the download", func(t *testing.T, f *files) {
+			step := between(t, f.workflow, filesStep, "      - name: Fetch Dependabot metadata\n")
+			f.workflow = replace(t, f.workflow, step, "", 0)
+			f.workflow = replace(t, f.workflow, hashStep, step+hashStep, 0)
+		}, "must come before step"},
+		{"the file-list condition inverted", func(t *testing.T, f *files) {
+			f.workflow = replace(t, f.workflow, "if: steps.files.outputs.touched == 'false'", "if: steps.files.outputs.touched == 'true'", 0)
+		}, "does not match the expected text"},
+		{"the file-list condition dropped from fetch-metadata", func(t *testing.T, f *files) {
+			f.workflow = replace(t, f.workflow, "        if: steps.files.outputs.touched == 'false'\n", "", 0)
+		}, "does not match the expected text"},
+		{"the file-list step made fail open", func(t *testing.T, f *files) {
+			f.workflow = replace(t, f.workflow, "          touched=true\n", "          touched=false\n", 0)
+		}, "does not match the expected text"},
+		{"the file-list step ignores the workflow's name", func(t *testing.T, f *files) {
+			f.workflow = replace(t, f.workflow, "'.github/workflows/dependabot-auto-merge.yml'", "'.github/workflows/other.yml'", 0)
+		}, "does not match the expected text"},
+		{"the file-list step without a pagination flag", func(t *testing.T, f *files) {
+			f.workflow = replace(t, f.workflow, " --paginate --jq", " --jq", 0)
+		}, "does not match the expected text"},
 		{"the Task version bumped without its hash", func(t *testing.T, f *files) {
 			f.workflow = replace(t, f.workflow, "          version: 3.54.0\n", "          version: 3.54.1\n", 0)
 		}, "Task"},
 		{"the Go version bumped without its hash", func(t *testing.T, f *files) {
 			f.goMod = replace(t, f.goMod, "go 1.26.0", "go 1.26.1", 0)
 		}, "tools/go.mod needs"},
-		{"setup-go pin differs from ci.yml", func(t *testing.T, f *files) {
-			f.workflow = replace(t, f.workflow, "actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5", "actions/setup-go@"+otherSHA, 0)
-		}, "actions/setup-go is pinned as"},
+		{"checkout pin differs from ci.yml", func(t *testing.T, f *files) {
+			f.workflow = replace(t, f.workflow, "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", "actions/checkout@"+otherSHA, 0)
+		}, "actions/checkout is pinned as"},
 		{"setup-task pin differs from ci.yml", func(t *testing.T, f *files) {
 			f.workflow = replace(t, f.workflow, "arduino/setup-task@c0bc642852239c2689f73f4ea6459c29405f3c52", "arduino/setup-task@"+otherSHA, 0)
 		}, "arduino/setup-task is pinned as"},

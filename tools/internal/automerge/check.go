@@ -9,7 +9,7 @@ import (
 
 // Sources are the files the workflow's pins are tied to.
 type Sources struct {
-	// CI is .github/workflows/ci.yml (checkout, setup-go, setup-task and Task).
+	// CI is .github/workflows/ci.yml (checkout, setup-task and Task).
 	CI string
 	// ReleaseNpm is .github/workflows/release-npm.yml (upload and download artifact).
 	ReleaseNpm string
@@ -29,9 +29,10 @@ type Facts struct {
 	// hash step's comment names.
 	TaskVersion, TaskHashVersion string
 	TaskSHA256                   string
-	// GoVersion is the version the toolchain hash step's comment names (twice).
+	// GoVersion is the version the Go step's comment names, GoArchiveVersion the
+	// one in the archive URL, GoSHA256 the recorded sha256 of that archive.
 	GoVersion, GoArchiveVersion string
-	GoTreeSHA256                string
+	GoSHA256                    string
 }
 
 var (
@@ -39,8 +40,9 @@ var (
 	versionRe   = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
 	taskVerRe   = regexp.MustCompile(`^(\s*)# Task (\S+) linux_amd64 binary \(task_linux_amd64\.tar\.gz\)$`)
 	taskHashRe  = regexp.MustCompile(`^(\s*)echo "([0-9a-f]{64})  \$\(command -v task\)" \| sha256sum -c -$`)
-	goVerRe     = regexp.MustCompile(`^(\s*)# Go (\S+) linux_amd64 toolchain tree \(go(\S+)\.linux-amd64\.tar\.gz\)$`)
-	goHashRe    = regexp.MustCompile(`^(\s*)want=([0-9a-f]{64})$`)
+	goVerRe     = regexp.MustCompile(`^(\s*)# Go (\S+) linux_amd64 \(sha256 as published at https://go\.dev/dl/\)$`)
+	goURLRe     = regexp.MustCompile(`^(\s*)curl -fsSLo "\$RUNNER_TEMP/go\.tgz" https://go\.dev/dl/go(\S+)\.linux-amd64\.tar\.gz$`)
+	goHashRe    = regexp.MustCompile(`^(\s*)echo "([0-9a-f]{64})  \$RUNNER_TEMP/go\.tgz" \| sha256sum -c -$`)
 	commentSHAs = regexp.MustCompile(`^v\d+(\.\d+)*$`)
 )
 
@@ -80,12 +82,16 @@ func Canonical(text string) (string, Facts, error) {
 				l.Block[j] = m[1] + `echo "<task-sha256>  $(command -v task)" | sha256sum -c -`
 			case goVerRe.MatchString(b):
 				m := goVerRe.FindStringSubmatch(b)
-				f.GoVersion, f.GoArchiveVersion = m[2], m[3]
-				l.Block[j] = m[1] + "# Go <go-version> linux_amd64 toolchain tree (go<go-version>.linux-amd64.tar.gz)"
+				f.GoVersion = m[2]
+				l.Block[j] = m[1] + "# Go <go-version> linux_amd64 (sha256 as published at https://go.dev/dl/)"
+			case goURLRe.MatchString(b):
+				m := goURLRe.FindStringSubmatch(b)
+				f.GoArchiveVersion = m[2]
+				l.Block[j] = m[1] + `curl -fsSLo "$RUNNER_TEMP/go.tgz" https://go.dev/dl/go<go-version>.linux-amd64.tar.gz`
 			case goHashRe.MatchString(b):
 				m := goHashRe.FindStringSubmatch(b)
-				f.GoTreeSHA256 = m[2]
-				l.Block[j] = m[1] + "want=<go-tree-sha256>"
+				f.GoSHA256 = m[2]
+				l.Block[j] = m[1] + `echo "<go-sha256>  $RUNNER_TEMP/go.tgz" | sha256sum -c -`
 			}
 		}
 	}
@@ -152,6 +158,7 @@ const (
 	mergeJob   = "auto-merge"
 	disarmJob  = "disarm"
 	stepHashes = "Check the verifiers against the build job's hashes"
+	stepFiles  = "Check that the pull request leaves this workflow alone"
 )
 
 // The ordered step names of the two jobs. Any added, removed or reordered step
@@ -159,15 +166,15 @@ const (
 var (
 	buildSteps = []string{
 		"Check out the verifier sources",
-		"Install Go",
-		"Verify the Go toolchain",
 		"Install Task",
 		"Verify the Task binary",
+		"Install Go from go.dev",
 		"Build the verifiers",
 		"Hash the verifiers",
 		"Upload the verifiers",
 	}
 	mergeSteps = []string{
+		stepFiles,
 		"Fetch Dependabot metadata",
 		"Decide eligibility",
 		"Download the verifiers",
@@ -229,6 +236,9 @@ func checkBuild(job []Line, add func(string, ...any)) {
 	if got := stepNames(job); strings.Join(got, "|") != strings.Join(buildSteps, "|") {
 		add("build-verifier steps are %q, want %q", got, buildSteps)
 	}
+	// Both toolchain checks sit right before the build, after every
+	// third-party step, so nothing can swap a tool after it was checked.
+	checkOrder(stepNames(job), []string{"Install Task", "Verify the Task binary", "Install Go from go.dev", "Build the verifiers", "Hash the verifiers", "Upload the verifiers"}, add)
 }
 
 func checkMerge(job []Line, add func(string, ...any)) {
@@ -251,13 +261,18 @@ func checkMerge(job []Line, add func(string, ...any)) {
 	if strings.Join(got, "|") != strings.Join(mergeSteps, "|") {
 		add("auto-merge steps are %q, want %q", got, mergeSteps)
 	}
-	// The hash check comes after the download and before every step that runs
-	// a verifier or arms auto-merge.
+	// The file-list step comes first; the hash check comes after the download
+	// and before every step that runs a verifier or arms auto-merge.
+	checkOrder(got, []string{stepFiles, "Fetch Dependabot metadata", "Download the verifiers", stepHashes, "Verify every commit is a verified Dependabot commit", "Verify action pins match upstream tags", "Enable squash auto-merge"}, add)
+}
+
+// checkOrder reports every pair of consecutive names of order that is missing
+// from names or out of order.
+func checkOrder(names, order []string, add func(string, ...any)) {
 	index := map[string]int{}
-	for i, n := range got {
+	for i, n := range names {
 		index[n] = i
 	}
-	order := []string{"Download the verifiers", stepHashes, "Verify every commit is a verified Dependabot commit", "Verify action pins match upstream tags", "Enable squash auto-merge"}
 	for i := 1; i < len(order); i++ {
 		a, aok := index[order[i-1]]
 		b, bok := index[order[i]]
@@ -300,18 +315,21 @@ func checkPins(f Facts, src Sources, byName map[string][]Line, add func(string, 
 		seen[p.Action] = true
 		var ref string
 		switch p.Action {
-		case "actions/checkout", "actions/setup-go", "arduino/setup-task":
+		case "actions/checkout", "arduino/setup-task":
 			ref = lineWith(src.CI, p.Action)
 		case "actions/upload-artifact", "actions/download-artifact":
 			ref = lineWith(src.ReleaseNpm, p.Action)
+		case "dependabot/fetch-metadata":
+			continue
 		default:
+			add("the workflow uses an unexpected action: %s", p.Action)
 			continue
 		}
 		if want, got := pinned(ref, p.Action), fmt.Sprintf("%s@%s # %s", p.Action, p.SHA, p.Version); want != got {
 			add("%s is pinned as %q, but the workflow it is tied to has %q", p.Action, got, want)
 		}
 	}
-	for _, a := range []string{"actions/checkout", "actions/setup-go", "arduino/setup-task", "actions/upload-artifact", "actions/download-artifact", "dependabot/fetch-metadata"} {
+	for _, a := range []string{"actions/checkout", "arduino/setup-task", "actions/upload-artifact", "actions/download-artifact", "dependabot/fetch-metadata"} {
 		if !seen[a] {
 			add("the workflow does not use %s", a)
 		}
@@ -325,7 +343,7 @@ func checkPins(f Facts, src Sources, byName map[string][]Line, add func(string, 
 		add("the Task hash comment names Task %q, but %q is installed", f.TaskHashVersion, f.TaskVersion)
 	}
 	if f.GoVersion == "" || f.GoVersion != f.GoArchiveVersion {
-		add("the Go toolchain comment names %q and archive %q", f.GoVersion, f.GoArchiveVersion)
+		add("the Go step names Go %q in its comment and %q in its URL", f.GoVersion, f.GoArchiveVersion)
 	}
 	if want := goModVersion(src.ToolsGoMod); want == "" || want != f.GoVersion {
 		add("the Go toolchain hash is for Go %q, tools/go.mod needs %q", f.GoVersion, want)
@@ -350,7 +368,7 @@ func lineWith(text, action string) string {
 	return ""
 }
 
-// goModVersion is the Go version setup-go installs for a go.mod: the toolchain
+// goModVersion is the Go version a go.mod asks for: the toolchain
 // directive when there is one, else the go directive.
 func goModVersion(gomod string) string {
 	if m := regexp.MustCompile(`(?m)^toolchain go(\d+\.\d+\.\d+)\s*$`).FindStringSubmatch(gomod); m != nil {

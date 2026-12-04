@@ -58,12 +58,12 @@ func TestVerifyCommits(t *testing.T) {
 		{"empty page", []any{[]any{}}, []string{"no commits found on the pull request"}},
 		{"not an array", obj{}, []string{"no commits found on the pull request"}},
 		{"null", nil, []string{"no commits found on the pull request"}},
-		{"numeric login is printed as JavaScript would", []any{good(obj{"sha": 5.0, "author": obj{"login": 7.0}})},
+		{"numeric values are printed", []any{good(obj{"sha": 5.0, "author": obj{"login": 7.0}})},
 			[]string{"5: author is 7, not dependabot[bot]"}},
 		{"object sha", []any{good(obj{"sha": obj{"a": 1.0}, "committer": nil})},
-			[]string{"[object Obje: committer is unknown"}},
-		{"the id is twelve UTF-16 units", []any{good(obj{"sha": "😀😀😀😀😀😀😀abc", "committer": nil})},
-			[]string{"😀😀😀😀😀😀: committer is unknown"}},
+			[]string{"map[a:1]: committer is unknown"}},
+		{"the id is twelve characters", []any{good(obj{"sha": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀", "committer": nil})},
+			[]string{"😀😀😀😀😀😀😀😀😀😀😀😀: committer is unknown"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -95,8 +95,12 @@ func TestRunCommits(t *testing.T) {
 		{"verified commit", marshal([]any{[]any{good(nil)}}), 0, "every commit is a verified Dependabot commit\n", ""},
 		{"human commit", marshal([]any{[]any{good(obj{"author": obj{"login": "someone"}})}}), 1, "",
 			"::error::aaaaaaaaaaaa: author is someone, not dependabot[bot]\n"},
-		{"empty stdin", "", 1, "", "::error::cannot parse commit list: Unexpected end of JSON input\n"},
-		{"blank stdin", " \n\t", 1, "", "::error::cannot parse commit list: Unexpected end of JSON input\n"},
+		{"empty stdin", "", 1, "", "::error::cannot parse commit list: unexpected end of JSON input\n"},
+		{"blank stdin", " \n\t", 1, "", "::error::cannot parse commit list: unexpected end of JSON input\n"},
+		{"a percent sequence cannot decode into a second command", marshal([]any{good(obj{"author": obj{"login": "%0A::warning::x 100%"}})}), 1, "",
+			"::error::aaaaaaaaaaaa: author is %250A::warning::x 100%25, not dependabot[bot]\n"},
+		{"U+2028 and U+0085 stay on one line", marshal([]any{good(obj{"author": obj{"login": "a\u2028b\u0085c"}})}), 1, "",
+			"::error::aaaaaaaaaaaa: author is a\u2028b\u0085c, not dependabot[bot]\n"},
 		{"empty list", "[]", 1, "", "::error::no commits found on the pull request\n"},
 		{"a line break in untrusted text cannot start a second command",
 			marshal([]any{good(obj{"author": obj{"login": "x\n::add-mask::y\r::set-env name=A::b"}})}), 1, "",
@@ -126,7 +130,7 @@ func TestRunCommits(t *testing.T) {
 		t.Parallel()
 		var stdout, stderr bytes.Buffer
 		code := dependabot.RunCommits(errReader{}, &stdout, &stderr)
-		if code != 1 || stdout.Len() != 0 || stderr.String() != "::error::cannot parse commit list: boom\n" {
+		if code != 1 || stdout.Len() != 0 || stderr.String() != "::error::cannot read the commit list: boom\n" {
 			t.Fatalf("RunCommits = (%d, %q, %q)", code, stdout.String(), stderr.String())
 		}
 	})

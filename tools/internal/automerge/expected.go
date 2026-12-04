@@ -34,19 +34,6 @@ jobs:
             /Taskfile.yml
           sparse-checkout-cone-mode: false
           persist-credentials: false
-      - name: Install Go
-        uses: actions/setup-go@<sha>
-        with:
-          go-version-file: tools/go.mod
-          cache: false
-      - name: Verify the Go toolchain
-        run: |
-          set -euo pipefail
-          # Go <go-version> linux_amd64 toolchain tree (go<go-version>.linux-amd64.tar.gz)
-          goroot=$(dirname "$(dirname "$(readlink -f "$(command -v go)")")")
-          got=$(cd "$goroot" && find . -type f ! -path ./setup.sh -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum)
-          want=<go-tree-sha256>
-          [ "${got%% *}" = "$want" ] || { echo "::error::the Go toolchain does not match the recorded hash (got ${got%% *})"; exit 1; }
       - name: Install Task
         uses: arduino/setup-task@<sha>
         with:
@@ -56,6 +43,14 @@ jobs:
           set -euo pipefail
           # Task <task-version> linux_amd64 binary (task_linux_amd64.tar.gz)
           echo "<task-sha256>  $(command -v task)" | sha256sum -c -
+      - name: Install Go from go.dev
+        run: |
+          set -euo pipefail
+          # Go <go-version> linux_amd64 (sha256 as published at https://go.dev/dl/)
+          curl -fsSLo "$RUNNER_TEMP/go.tgz" https://go.dev/dl/go<go-version>.linux-amd64.tar.gz
+          echo "<go-sha256>  $RUNNER_TEMP/go.tgz" | sha256sum -c -
+          tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/go.tgz"
+          echo "$RUNNER_TEMP/go/bin" >> "$GITHUB_PATH"
       - name: Build the verifiers
         run: task verifiers:build
       - name: Hash the verifiers
@@ -85,8 +80,23 @@ jobs:
       contents: write
       pull-requests: write
     steps:
+      - name: Check that the pull request leaves this workflow alone
+        id: files
+        env:
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          touched=true
+          if files=$(gh api "repos/${REPO}/pulls/${PR_NUMBER}/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)') \
+            && ! grep -qxF '.github/workflows/dependabot-auto-merge.yml' <<<"$files"; then
+            touched=false
+          fi
+          echo "touched=$touched" >> "$GITHUB_OUTPUT"
       - name: Fetch Dependabot metadata
         id: metadata
+        if: steps.files.outputs.touched == 'false'
         uses: dependabot/fetch-metadata@<sha>
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}

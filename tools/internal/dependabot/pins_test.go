@@ -81,10 +81,14 @@ func TestParseChangedUses(t *testing.T) {
 		{"bad owner chars", diffOf("+      - uses: o.x/r@" + shaA + " # v1.0.0"), nil, []string{"invalid owner/repo in: o.x/r@" + shaA}},
 		{"unparsable version", diffOf("+      - uses: o/r@" + shaA + " # latest"), nil, []string{"missing or unparsable version comment for o/r@" + shaA}},
 		{"CRLF tolerated", diffOf("+      - uses: actions/checkout@" + shaA + " # v7.0.1\r"), []dependabot.Entry{co}, nil},
-		{"JavaScript whitespace separates the tokens", diffOf("+  - uses: o/r@" + shaA + " # v1.0.0 "),
-			[]dependabot.Entry{{Owner: "o", Repo: "r", SHA: shaA, Tag: "v1.0.0"}}, nil},
-		{"U+0085 is not whitespace to JavaScript", diffOf("+      - uses:\u0085o/r@" + shaA + " # v1.0.0"), nil,
+		{"a no-break space does not separate the tokens: fail closed", diffOf("+\u00a0\u00a0-\u00a0uses:\u00a0o/r@" + shaA + "\u00a0#\u00a0v1.0.0\u00a0"), nil,
+			[]string{"unparsable uses line: -\u00a0uses:\u00a0o/r@" + shaA + "\u00a0#\u00a0v1.0.0"}},
+		{"a no-break space before the ref: fail closed", diffOf("+      - uses:\u00a0o/r@" + shaA + " # v1.0.0"), nil,
+			[]string{"invalid owner/repo in: \u00a0o/r@" + shaA}},
+		{"U+0085 is part of the ref: fail closed", diffOf("+      - uses:\u0085o/r@" + shaA + " # v1.0.0"), nil,
 			[]string{"invalid owner/repo in: \u0085o/r@" + shaA}},
+		{"a vertical tab is not a separator: fail closed", diffOf("+      - uses:\vo/r@" + shaA + " # v1.0.0"), nil,
+			[]string{"invalid owner/repo in: \vo/r@" + shaA}},
 		{"extra path segments are ignored", diffOf("+      - uses: o/r/x/y@" + shaA + " # v1.0.0"), []dependabot.Entry{{Owner: "o", Repo: "r", SHA: shaA, Tag: "v1.0.0"}}, nil},
 		{"only the last @ separates the ref", diffOf("+      - uses: o/r@x@" + shaA + " # v1.0.0"), nil, []string{"invalid owner/repo in: o/r@x@" + shaA}},
 		{"a run line that mentions uses is not a uses key", diffOf("+        run: echo uses: foo"), nil, []string{"unparsable uses line: run: echo uses: foo"}},
@@ -133,12 +137,12 @@ func TestResolveTagCommit(t *testing.T) {
 			refs: map[string]dependabot.Object{"o/r@v1": {Type: "tag", SHA: shaB}},
 			tags: map[string]dependabot.Object{shaB: {Type: "tag", SHA: shaC}, shaC: commit(shaA)},
 		}, shaA, ""},
-		{"a chain of tags that does not end", chain, "", "tag v1 of o/r resolves to tag"},
-		{"non-commit target rejected", fakeAPI{refs: map[string]dependabot.Object{"o/r@v1": {Type: "tree", SHA: shaA}}}, "", "tag v1 of o/r resolves to tree"},
+		{"a chain of tags that does not end", chain, "", `tag v1 of o/r resolves to "tag"`},
+		{"non-commit target rejected", fakeAPI{refs: map[string]dependabot.Object{"o/r@v1": {Type: "tree", SHA: shaA}}}, "", `tag v1 of o/r resolves to "tree"`},
 		{"unknown tag", fakeAPI{}, "", "404"},
 		{"annotated tag object missing", fakeAPI{refs: map[string]dependabot.Object{"o/r@v1": {Type: "tag", SHA: shaB}}}, "", "404 " + shaB},
-		{"commit without a string sha", fakeAPI{refs: map[string]dependabot.Object{"o/r@v1": {Type: "commit", SHA: 5.0}}}, "", "obj.sha.toLowerCase is not a function"},
-		{"commit with a null sha", fakeAPI{refs: map[string]dependabot.Object{"o/r@v1": {Type: "commit"}}}, "", "Cannot read properties of null (reading 'toLowerCase')"},
+		{"commit without a sha", fakeAPI{refs: map[string]dependabot.Object{"o/r@v1": {Type: "commit"}}}, "", "has no commit sha"},
+		{"no type", fakeAPI{refs: map[string]dependabot.Object{"o/r@v1": {SHA: shaA}}}, "", `resolves to ""`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -209,7 +213,11 @@ func TestRunPins(t *testing.T) {
 		{"untrusted text cannot break out of the annotation", diffOf("+      - {uses: x}\rinjected"), 1, "",
 			"::error::unparsable uses line: - {uses: x}%0Dinjected\n"},
 		{"invalid UTF-8 prints as U+FFFD", diffOf("+      - 'uses' : \xff\xe2\x82 x"), 1, "",
-			"::error::unparsable uses line: - 'uses' : �� x\n"},
+			"::error::unparsable uses line: - 'uses' : \ufffd x\n"},
+		{"a percent sequence cannot decode into a second command", diffOf("+      - {uses: x}%0A::warning::spoof 100%"), 1, "",
+			"::error::unparsable uses line: - {uses: x}%250A::warning::spoof 100%25\n"},
+		{"a line break in a tag comment", diffOf("+      - uses: o/r@" + shaA + " # v1.0.0\u2028x\u0085"), 1, "",
+			"::error::missing or unparsable version comment for o/r@" + shaA + "\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -264,7 +272,7 @@ func TestGH(t *testing.T) {
 		{"ref of a lightweight tag", run{"repos/o/r/git/ref/tags/v1.0.0": {out: `{"object":{"type":"commit","sha":"` + shaA + `"}}`}},
 			func(g dependabot.GH) (dependabot.Object, error) { return g.GetRef(t.Context(), "o", "r", "v1.0.0") },
 			dependabot.Object{Type: "commit", SHA: shaA}, ""},
-		{"the tag is URL-escaped like encodeURIComponent", run{"repos/o/r/git/ref/tags/v1.0.0%2Bb%20c": {out: `{"object":{"type":"commit","sha":"` + shaA + `"}}`}},
+		{"the tag is path-escaped", run{"repos/o/r/git/ref/tags/v1.0.0+b%20c": {out: `{"object":{"type":"commit","sha":"` + shaA + `"}}`}},
 			func(g dependabot.GH) (dependabot.Object, error) { return g.GetRef(t.Context(), "o", "r", "v1.0.0+b c") },
 			dependabot.Object{Type: "commit", SHA: shaA}, ""},
 		{"annotated tag object", run{"repos/o/r/git/tags/" + shaB: {out: `{"object":{"type":"commit","sha":"` + shaA + `"}}`}},
@@ -272,24 +280,28 @@ func TestGH(t *testing.T) {
 			dependabot.Object{Type: "commit", SHA: shaA}, ""},
 		{"gh exits non-zero", run{"repos/o/r/git/ref/tags/v9": {err: exit, stderr: "gh: Not Found (HTTP 404)\n"}},
 			func(g dependabot.GH) (dependabot.Object, error) { return g.GetRef(t.Context(), "o", "r", "v9") }, dependabot.Object{},
-			"Command failed: gh api repos/o/r/git/ref/tags/v9\ngh: Not Found (HTTP 404)\n"},
+			"gh api repos/o/r/git/ref/tags/v9 failed: exit status 1: gh: Not Found (HTTP 404)"},
 		{"gh is missing", run{"repos/o/r/git/ref/tags/v9": {err: exec.ErrNotFound}},
-			func(g dependabot.GH) (dependabot.Object, error) { return g.GetRef(t.Context(), "o", "r", "v9") }, dependabot.Object{}, "spawnSync gh ENOENT"},
+			func(g dependabot.GH) (dependabot.Object, error) { return g.GetRef(t.Context(), "o", "r", "v9") }, dependabot.Object{}, "executable file not found"},
 		{"another start error", run{"repos/o/r/git/ref/tags/v9": {err: errors.New("fork failed")}},
 			func(g dependabot.GH) (dependabot.Object, error) { return g.GetRef(t.Context(), "o", "r", "v9") }, dependabot.Object{}, "fork failed"},
 		{"empty output", run{"repos/o/r/git/ref/tags/v9": {out: " \n"}},
-			func(g dependabot.GH) (dependabot.Object, error) { return g.GetRef(t.Context(), "o", "r", "v9") }, dependabot.Object{}, "Unexpected end of JSON input"},
+			func(g dependabot.GH) (dependabot.Object, error) { return g.GetRef(t.Context(), "o", "r", "v9") }, dependabot.Object{}, "unexpected end of JSON input"},
 		{"invalid JSON", run{"repos/o/r/git/ref/tags/v9": {out: "[1"}},
 			func(g dependabot.GH) (dependabot.Object, error) { return g.GetRef(t.Context(), "o", "r", "v9") }, dependabot.Object{}, "JSON"},
 		{"null body", run{"repos/o/r/git/ref/tags/v9": {out: "null"}},
 			func(g dependabot.GH) (dependabot.Object, error) { return g.GetRef(t.Context(), "o", "r", "v9") }, dependabot.Object{},
-			"Cannot read properties of null (reading 'object')"},
+			"the response has no object"},
 		{"no object", run{"repos/o/r/git/ref/tags/v9": {out: "{}"}},
 			func(g dependabot.GH) (dependabot.Object, error) { return g.GetRef(t.Context(), "o", "r", "v9") }, dependabot.Object{},
-			"Cannot read properties of undefined (reading 'type')"},
+			"the response has no object"},
 		{"null object", run{"repos/o/r/git/ref/tags/v9": {out: `{"object":null}`}},
 			func(g dependabot.GH) (dependabot.Object, error) { return g.GetRef(t.Context(), "o", "r", "v9") }, dependabot.Object{},
-			"Cannot read properties of null (reading 'type')"},
+			"the response has no object"},
+		{"an object that is a string", run{"repos/o/r/git/ref/tags/v9": {out: `{"object":"str"}`}},
+			func(g dependabot.GH) (dependabot.Object, error) { return g.GetRef(t.Context(), "o", "r", "v9") }, dependabot.Object{}, "cannot unmarshal"},
+		{"a numeric sha", run{"repos/o/r/git/ref/tags/v9": {out: `{"object":{"type":"commit","sha":5}}`}},
+			func(g dependabot.GH) (dependabot.Object, error) { return g.GetRef(t.Context(), "o", "r", "v9") }, dependabot.Object{}, "cannot unmarshal"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -306,28 +318,6 @@ func TestGH(t *testing.T) {
 			}
 		})
 	}
-
-	t.Run("a non-object object has neither type nor sha", func(t *testing.T) {
-		t.Parallel()
-		g := dependabot.GH{Run: run{"repos/o/r/git/ref/tags/v9": {out: `{"object":"str"}`}}.run}
-		obj, err := g.GetRef(t.Context(), "o", "r", "v9")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := dependabot.ResolveTagCommit(t.Context(), dependabot.Entry{Owner: "o", Repo: "r", Tag: "v9"}, fixedAPI{obj}); err == nil || !strings.Contains(err.Error(), "resolves to undefined") {
-			t.Fatalf("ResolveTagCommit error = %v", err)
-		}
-	})
-}
-
-type fixedAPI struct{ obj dependabot.Object }
-
-func (f fixedAPI) GetRef(context.Context, string, string, string) (dependabot.Object, error) {
-	return f.obj, nil
-}
-
-func (f fixedAPI) GetTag(context.Context, string, string, string) (dependabot.Object, error) {
-	return f.obj, nil
 }
 
 // exitError returns a real *exec.ExitError.
@@ -361,7 +351,7 @@ func TestExecRunnerFailure(t *testing.T) {
 	t.Setenv("PATH", dir)
 	g := dependabot.GH{}
 	_, err := g.GetRef(t.Context(), "o", "r", "v1")
-	if err == nil || err.Error() != "Command failed: gh api repos/o/r/git/ref/tags/v1\ngh: Not Found (HTTP 404)\n" {
+	if err == nil || err.Error() != "gh api repos/o/r/git/ref/tags/v1 failed: exit status 1: gh: Not Found (HTTP 404)" {
 		t.Fatalf("GetRef error = %q", err)
 	}
 }
@@ -370,7 +360,7 @@ func TestExecRunnerMissing(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	g := dependabot.GH{}
 	_, err := g.GetTag(t.Context(), "o", "r", shaA)
-	if err == nil || err.Error() != "spawnSync gh ENOENT" {
+	if err == nil || !strings.Contains(err.Error(), "executable file not found") {
 		t.Fatalf("GetTag error = %v", err)
 	}
 }

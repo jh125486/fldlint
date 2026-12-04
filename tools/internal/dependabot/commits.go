@@ -13,7 +13,7 @@ const (
 )
 
 // lookup is the optional chain v?.k1?.k2 on a decoded JSON value: it yields nil
-// (JavaScript's undefined and null alike) as soon as a step is not an object.
+// as soon as a step is not an object.
 func lookup(v any, keys ...string) any {
 	for _, k := range keys {
 		m, ok := v.(map[string]any)
@@ -25,12 +25,24 @@ func lookup(v any, keys ...string) any {
 	return v
 }
 
-// orUnknown is `v ?? "unknown"` inside a template literal.
-func orUnknown(v any) string {
-	if v == nil {
-		return "unknown"
+// show prints a decoded JSON value, or missing when it is absent or null.
+func show(v any, missing string) string {
+	switch x := v.(type) {
+	case nil:
+		return missing
+	case string:
+		return x
 	}
-	return jsString(v)
+	return fmt.Sprint(v)
+}
+
+// shortID is the first 12 characters of a commit SHA.
+func shortID(v any) string {
+	r := []rune(show(v, "?"))
+	if len(r) > 12 {
+		r = r[:12]
+	}
+	return string(r)
 }
 
 // VerifyCommits returns the problems found in a list of pull request commits:
@@ -57,17 +69,12 @@ func VerifyCommits(commits any) []string {
 	}
 	var problems []string
 	for _, c := range flat {
-		sha := lookup(c, "sha")
-		if sha == nil {
-			sha = "?"
-		}
-		id := jsSlice(jsString(sha), 12)
+		id := shortID(lookup(c, "sha"))
 		if lookup(c, "author", "login") != botAuthor {
-			problems = append(problems, fmt.Sprintf("%s: author is %s, not %s", id, orUnknown(lookup(c, "author", "login")), botAuthor))
+			problems = append(problems, fmt.Sprintf("%s: author is %s, not %s", id, show(lookup(c, "author", "login"), "unknown"), botAuthor))
 		}
-		committer := lookup(c, "committer", "login")
-		if committer != botAuthor && committer != webFlow {
-			problems = append(problems, fmt.Sprintf("%s: committer is %s", id, orUnknown(committer)))
+		if committer := lookup(c, "committer", "login"); committer != botAuthor && committer != webFlow {
+			problems = append(problems, fmt.Sprintf("%s: committer is %s", id, show(committer, "unknown")))
 		}
 		if lookup(c, "commit", "verification", "verified") != true {
 			problems = append(problems, id+": signature is not verified")
@@ -92,15 +99,10 @@ func RunCommits(stdin io.Reader, stdout, stderr io.Writer) int {
 func commitProblems(stdin io.Reader) []string {
 	raw, err := io.ReadAll(stdin)
 	if err != nil {
-		return []string{"cannot parse commit list: " + err.Error()}
+		return []string{"cannot read the commit list: " + err.Error()}
 	}
-	text := decodeUTF8(raw)
 	var commits any
-	if strings.Trim(text, " \t\n\r") == "" {
-		// V8's wording; the other parse errors keep Go's own text.
-		return []string{"cannot parse commit list: Unexpected end of JSON input"}
-	}
-	if err := json.Unmarshal([]byte(text), &commits); err != nil {
+	if err := json.Unmarshal([]byte(strings.ToValidUTF8(string(raw), "�")), &commits); err != nil {
 		return []string{"cannot parse commit list: " + err.Error()}
 	}
 	return VerifyCommits(commits)

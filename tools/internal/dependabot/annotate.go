@@ -12,16 +12,15 @@ import (
 	"strings"
 )
 
-// annotationEscaper keeps a message on one line. Text from the pull request or
-// from the GitHub API reaches these messages, and a raw line break would let it
-// start a second workflow command (`::set-env`, `::add-mask`, ...) in the log.
-// Only the line breaks are escaped, so a message without one is printed
-// exactly as the Node verifiers printed it.
-var annotationEscaper = strings.NewReplacer("\r", "%0D", "\n", "%0A")
+// annotationEscaper is GitHub's encoding of a workflow command's data. Text
+// from the pull request or from the GitHub API reaches these messages, and an
+// unescaped line break (or a `%0A` the runner would decode into one) would let
+// it start a second workflow command (`::set-env`, `::add-mask`, ...).
+var annotationEscaper = strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A")
 
 // writeProblems prints one `::error::` annotation per problem.
 func writeProblems(w io.Writer, problems []string) {
 	for _, p := range problems {
-		_, _ = fmt.Fprintf(w, "::error::%s\n", annotationEscaper.Replace(p))
+		_, _ = fmt.Fprintf(w, "::error::%s\n", annotationEscaper.Replace(strings.ToValidUTF8(p, "�")))
 	}
 }

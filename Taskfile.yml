@@ -352,6 +352,8 @@ tasks:
       CGO_ENABLED: "0"
       GOTOOLCHAIN: local
       GOFLAGS: -mod=readonly
+      GOWORK: "off"
+      GOENV: "off"
     cmds:
       - go build -C tools -trimpath -buildvcs=false -o ../tmp/bin/verify-pr-commits ./cmd/verify-pr-commits
       - go build -C tools -trimpath -buildvcs=false -o ../tmp/bin/verify-action-pins ./cmd/verify-action-pins
