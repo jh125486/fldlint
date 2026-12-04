@@ -42,6 +42,7 @@ Locally, `task check` runs `check:shared`, `check:go`, `check:js`, `java:lint` a
 | `task js:ts-next` | Non-required canary: typecheck and build with `typescript@latest` |
 | `task go:test` | Go tests with the race detector (`go test -race ./...` in `go/`) |
 | `task go:lint` | `golangci-lint` v2.15.0, pinned via `go run` |
+| `task go:compilecheck` | Lints, vets and tests the separate module `go/compilecheck`, which builds every Go fixture input and golden against the real LaunchDarkly and OpenFeature SDKs (needs network; not part of `task check`; CI runs it in the `go-compilecheck` job) |
 | `task tools:test`, `task tools:lint` | Race tests and `golangci-lint` for the repository tooling module `tools/` (standard library only, own `go.mod`, one `tools/cmd/<name>` per program, shared helpers in `tools/internal/`); both run in `task check:go` |
 | `task java:test` | `cd java && ./mvnw -B verify`: compiles, runs the unit tests and the conformance harness (every case in `spec/generated/spec.json` is discovered and every case with an `expect.java` runs; the rest are not applicable) |
 | `task java:lint` | Checks Java formatting (Spotless, google-java-format) and compiles main and test code with `-Xlint:all -Werror` plus Error Prone (Maven profile `lint`, builds into `java/target-lint`). Fix formatting with `cd java && ./mvnw spotless:apply`; `RulesGen.java` is generated and excluded (ADR 012) |
@@ -70,6 +71,7 @@ CI (`.github/workflows/ci.yml`) uses `task ci:classify` to classify the changed 
 - `e2e` (not required): `task e2e:js e2e:java`, gated by the `js` or `java` flag.
 - `conformance` (not required): `task conformance:matrix conformance:gate`, every language's fixture harness in report mode. The matrix (`pass`, `fail`, `pending`, `n/a` per case and language) goes to the job summary and `tmp/conformance/conformance.json` is uploaded. `n/a` means the case has no `expect.<lang>` in `spec/generated/spec.json`; `pending` means it has one but the harness did not run it. `FLDLINT_ENGINES` lists the languages whose `pending` or `fail` cases fail the job. Gated by the go, js or java flag.
 - `golangci-plugin` (not required): `task go:plugin-smoke`, gated by the `go` flag.
+- `go-compilecheck` (not required): `task go:compilecheck`, gated by the `go` flag.
 - `eslint-9`: `task js:test-eslint9` (ESLint 9 coverage for the plugin's peer range), when `js` is set.
 - `workflows`: `task workflows:lint`, when `workflows` is set; whether it is required is an owner decision.
 - `typescript-next`: `task js:ts-next`, a non-required canary.
@@ -276,8 +278,13 @@ the same list.
   `error_prone_core` 2.53.0 (annotation processor path of the `lint` profile only).
 - Go (build time only): `github.com/golangci/plugin-module-register`, only in
   the golangci-lint module plugin (issue #18).
-- Real-SDK compile-check modules for Go, JS and Java (test/build time only;
-  never shipped).
+- Go real-SDK compile check (test time only; never shipped), only in the separate
+  module `go/compilecheck`: `github.com/launchdarkly/go-server-sdk/v7` v7.23.0 and
+  `github.com/open-feature/go-sdk` v1.20.0 with their transitive requirements, and
+  `github.com/launchdarkly/go-sdk-common/v3` (a requirement of the first, imported
+  for `ldcontext`); `go/go.mod` stays free of them.
+- Real-SDK compile-check modules for JS and Java (test/build time only; never
+  shipped).
 
 Anything else: ask first, in an issue or on the PR, before adding it.
 

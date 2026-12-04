@@ -262,11 +262,30 @@ fldlint -json ./... | fldlint-sarif > fldlint.sarif
 ## Not available yet
 
 The golangci-lint module plugin is in [go/golangci](golangci/README.md) (usage
-unverified until a tag exists). A real-SDK compile check module is tracked in
-#18 and not implemented. Behaviour under gopls is unverified.
+unverified until a tag exists). Behaviour under gopls is unverified.
 
 ## Tests
 
 `go test ./...` in this directory. `go/conformance` runs every shared fixture
 that has a `go` expectation (diagnostics, UTF-16 columns, golden bytes, and a
 type-check against the SDK stubs in `go/analyzer/testdata`).
+
+## Real-SDK compile check
+
+`go/compilecheck` is a separate module (so library users never depend on the
+SDKs) that requires the real `github.com/launchdarkly/go-server-sdk/v7` v7.23.0
+and `github.com/open-feature/go-sdk` v1.20.0, the versions
+`spec/contracts/placeholders.md` records as compile-checked. `task go:compilecheck`
+builds, in a throwaway module per case, the `input.go` and the
+`output.go.golden` of every Go fixture (the shared `spec/fixtures` and the
+Go-only `go/conformance/testdata/local`, with their `go/extra` helper
+packages) with `go build`. It needs network and module downloads, so it is not
+part of `task check`; CI runs it in the non-required `go-compilecheck` job.
+
+Observed: every golden compiles against the real SDKs, and so does every input
+except two, `bool-variation/default-type-unproven` and
+`bool-variation/skip-order-default-before-unbound`. Those pass an `any`
+variable as the `bool` default; they exist to prove the analyzer reports
+`default-type-unproven`, and they do not type-check with the stubs either, so
+there is no stub-versus-real API difference. They are listed with the reason in
+`knownFailures`, and the test fails if one starts compiling or another stops.
