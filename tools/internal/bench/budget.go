@@ -95,7 +95,7 @@ func BudgetSummary(report, cfg *Obj, tolerance string) (string, error) {
 	line("### Benchmark budgets (tolerance %sx; informational, never a gate)", FormatNumber(tol))
 	line("")
 	line("Measured on %s.", machines)
-	line("Budgets were set at about 2x the p50 measured on a different machine, so a shared runner can legitimately read slower.")
+	line("Budgets are based on hosted-runner measurements; shared runners are noisy. See docs/performance.md.")
 	line("")
 	line("| Benchmark | Measured | Budget | Limit | Status |")
 	line("|-----------|---------:|-------:|------:|--------|")
