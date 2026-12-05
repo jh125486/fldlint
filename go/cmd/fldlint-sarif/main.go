@@ -19,12 +19,18 @@ import (
 	"strings"
 
 	"github.com/jh125486/fldlint/go/internal/baseline"
+	"github.com/jh125486/fldlint/go/internal/cpuprofile"
 	"github.com/jh125486/fldlint/go/internal/sarif"
 	"github.com/jh125486/fldlint/go/internal/spec"
 )
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+	os.Exit(runCommand())
+}
+
+func runCommand() int {
+	defer cpuprofile.Start(os.Getenv(cpuprofile.Env), "fldlint-sarif")()
+	return run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
 }
 
 const (

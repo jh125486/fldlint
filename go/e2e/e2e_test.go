@@ -27,12 +27,17 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/jh125486/fldlint/go/internal/cpuprofile"
 )
 
 var update = flag.Bool("update", false, "rewrite the expected files under e2e/go from the observed output")
 
 // binDir holds the binaries built once for the whole test run.
 var binDir string
+
+// profileDir holds the isolated output directory for this test process.
+var profileDir string
 
 func TestMain(m *testing.M) {
 	flag.Parse()
@@ -45,13 +50,26 @@ func TestMain(m *testing.M) {
 }
 
 func run(m *testing.M) (int, error) {
+	if parent := os.Getenv("FLDLINT_E2E_PROFILE_DIR"); parent != "" {
+		if !filepath.IsAbs(parent) {
+			return 0, errors.New("FLDLINT_E2E_PROFILE_DIR must be an absolute path")
+		}
+		if err := os.MkdirAll(parent, 0o700); err != nil {
+			return 0, err
+		}
+		dir, err := os.MkdirTemp(parent, "run-*")
+		if err != nil {
+			return 0, err
+		}
+		profileDir = dir
+	}
 	dir, err := os.MkdirTemp("", "fldlint-e2e-bin-")
 	if err != nil {
 		return 0, err
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	binDir = dir
-	build := exec.Command("go", "build", "-o", dir, "./cmd/fldlint", "./cmd/fldlint-fix", "./cmd/fldlint-sarif") //nolint:gosec // fixed arguments; dir is our own temp dir
+	build := exec.Command("go", "build", "-trimpath", "-o", dir, "./cmd/fldlint", "./cmd/fldlint-fix", "./cmd/fldlint-sarif") //nolint:gosec // fixed arguments; dir is our own temp dir
 	build.Dir = ".."
 	if out, err := build.CombinedOutput(); err != nil {
 		return 0, fmt.Errorf("building the tools: %w\n%s", err, out)
@@ -161,13 +179,7 @@ func runScenario(t *testing.T, root, name string) {
 		projectName = sc.ProjectFrom
 	}
 	original := filepath.Join(root, projectName, "project")
-	tmp := t.TempDir()
-	if resolved, err := filepath.EvalSymlinks(tmp); err == nil {
-		tmp = resolved
-	}
-	work := filepath.Join(tmp, "project")
-	copyTree(t, original, work)
-	copyTree(t, filepath.Join("..", "golangci", "testdata", "stubs"), filepath.Join(tmp, "stubs"))
+	tmp, work := copyProject(t, original)
 
 	results := map[string]result{}
 	used := map[string]bool{}
@@ -253,6 +265,18 @@ func runScenario(t *testing.T, root, name string) {
 	sweepOrphans(t, root, name, used)
 }
 
+func copyProject(t *testing.T, original string) (tmp, work string) {
+	t.Helper()
+	tmp = t.TempDir()
+	if resolved, err := filepath.EvalSymlinks(tmp); err == nil {
+		tmp = resolved
+	}
+	work = filepath.Join(tmp, "project")
+	copyTree(t, original, work)
+	copyTree(t, filepath.Join("..", "golangci", "testdata", "stubs"), filepath.Join(tmp, "stubs"))
+	return tmp, work
+}
+
 // sweepOrphans fails on (or with -update deletes) expected files that belong to no step.
 func sweepOrphans(t *testing.T, root, name string, used map[string]bool) {
 	t.Helper()
@@ -301,10 +325,25 @@ func execStep(t *testing.T, s step, work, baseline, stdin string) result {
 	case "fldlint", "fldlint-fix", "fldlint-sarif":
 		bin = filepath.Join(binDir, bin)
 	}
-	cmd := exec.CommandContext(t.Context(), bin, argv[1:]...) //nolint:gosec // the argv comes from the checked-in scenario files
-	cmd.Dir = work
 	// Offline and reproducible: no toolchain download, no workspace, no proxy.
-	cmd.Env = append(os.Environ(), "GOTOOLCHAIN=local", "GOWORK=off", "GOPROXY=off", "GOFLAGS=", "GOSUMDB=off")
+	env := append(os.Environ(), "GOTOOLCHAIN=local", "GOWORK=off", "GOPROXY=off", "GOFLAGS=", "GOSUMDB=off", cpuprofile.Env+"=")
+	if profileDir != "" && profilesTool(s.Run) {
+		// A vet or fix step can launch several packages in parallel. The
+		// tools receive a directory so each process can reserve its own file.
+		prefix := strings.ReplaceAll(t.Name(), "/", "-") + "-" + s.Name + "-"
+		dir, err := os.MkdirTemp(profileDir, prefix)
+		if err != nil {
+			t.Fatal(err)
+		}
+		env = append(env, cpuprofile.Env+"="+dir)
+		if bin == "go" {
+			// Make the invocation unique even if go vet or go fix could
+			// otherwise reuse an earlier step's cached analyzer results.
+			argv = append([]string{argv[0], argv[1], "-" + cpuprofile.VetFlag + "=" + dir}, argv[2:]...)
+		}
+	}
+	cmd := exec.CommandContext(t.Context(), bin, argv[1:]...) //nolint:gosec // the argv comes from the checked-in scenario files or the fixed PGO workload
+	cmd.Dir, cmd.Env = work, env
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 	}
@@ -320,6 +359,16 @@ func execStep(t *testing.T, s step, work, baseline, stdin string) result {
 		res.exit = ee.ExitCode()
 	}
 	return res
+}
+
+func profilesTool(argv []string) bool {
+	switch argv[0] {
+	case "fldlint", "fldlint-fix", "fldlint-sarif":
+		return true
+	case "go":
+		return slices.Contains(argv[1:], "-vettool={fldlint-fix}") || slices.Contains(argv[1:], "-fixtool={fldlint-fix}")
+	}
+	return false
 }
 
 // render builds the recorded text of a step: the command, the exit code and
