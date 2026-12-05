@@ -254,14 +254,23 @@ when one Dependabot PR merges, the other Dependabot PRs with auto-merge armed go
 BEHIND and wait, because Dependabot only rebases on conflicts.
 `.github/workflows/dependabot-rebase.yml` calls `task dependabot:rebase-next`,
 which posts one `@dependabot rebase` comment on the oldest open PR that is
-authored by Dependabot, has auto-merge armed and has merge state `BEHIND`. One
-PR per run, so the PRs are rebased and merged one after another. If none qualifies it exits quietly. Right after a push the
-merge state can still be `UNKNOWN`, so the task retries for about a minute before
-deciding. It does not comment again while an earlier `@dependabot rebase`
-comment is newer than the PR's last commit (the rebase is still pending). It
-never touches non-Dependabot PRs, checks out no PR code, and its token has
-`contents: read` and `pull-requests: write` only. Test the selection locally with
-`DRY_RUN=1 task dependabot:rebase-next` (needs `gh` auth).
+authored by Dependabot, has auto-merge armed, has merge state `BEHIND` and has
+no pending request. One PR per run, so the PRs are rebased and merged one after
+another. If none qualifies it exits quietly. Right after a push the merge state
+can still be `UNKNOWN`, so the task retries for about a minute before deciding.
+
+A request is pending when an `@dependabot rebase` comment is newer than the PR's
+last commit. Such a PR is skipped with a `::warning::` line in the run log and
+the next BEHIND PR gets the comment instead, so one ignored request does not
+block the others. An ignored request is not retried until a new commit lands on
+that PR. If the warning keeps appearing for a PR, Dependabot is not acting on the
+comment: rebase that PR by hand (comment `@dependabot rebase` as a maintainer) or
+close and let Dependabot recreate it. If a `gh` call fails, the task fails
+instead of commenting.
+
+The task never touches non-Dependabot PRs, checks out no PR code, and its token
+has `contents: read` and `pull-requests: write` only. Test the selection locally
+with `DRY_RUN=1 task dependabot:rebase-next` (needs `gh` auth).
 
 The workflow runs on a 15 minute schedule, on pushes to `main` and on
 `workflow_dispatch`. The schedule exists because merges made by the Dependabot

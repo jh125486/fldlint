@@ -877,16 +877,25 @@ tasks:
           sleep "${REBASE_WAIT:-10}"
           try=$((try + 1))
         done
-        n=$(printf '%s' "$prs" | jq "$pick | map(select(.mergeStateStatus == \"BEHIND\")) | sort_by(.number) | .[0].number // empty")
+        behind=$(printf '%s' "$prs" | jq -r "$pick | map(select(.mergeStateStatus == \"BEHIND\")) | sort_by(.number) | .[].number")
+        # A rebase comment newer than the PR's last commit means the request is still
+        # pending (or ignored): skip that PR with a warning and take the next one.
+        # Every gh call is captured on its own, so a failure aborts the task (set -e)
+        # instead of looking like "nothing pending".
+        n=""
+        for c in $behind; do
+          last=$(gh pr view "$c" --repo "$repo" --json commits --jq '.commits[-1].committedDate')
+          [ -n "$last" ] || { echo "::error::no last commit date for PR #$c" >&2; exit 1; }
+          asked=$(gh api "repos/$repo/issues/$c/comments" --paginate --jq ".[] | select(.body == \"@dependabot rebase\" and .created_at > \"$last\") | .id")
+          if [ -n "$asked" ]; then
+            echo "::warning::PR #$c has a pending '@dependabot rebase' request (newer than its last commit); skipped"
+            continue
+          fi
+          n=$c
+          break
+        done
         if [ -z "$n" ]; then
-          echo "No armed Dependabot PR is behind main; nothing to do"
-          exit 0
-        fi
-        # Do not repeat the command while an earlier one is pending: a rebase comment
-        # newer than the PR's last commit means Dependabot has not pushed since.
-        pending=$(gh pr view "$n" --repo "$repo" --json comments,commits | jq '(.commits[-1].committedDate) as $c | [.comments[] | select(.body == "@dependabot rebase" and .createdAt > $c)] | length')
-        if [ "$pending" -gt 0 ]; then
-          echo "PR #$n already has a pending '@dependabot rebase' comment; nothing to do"
+          echo "No armed Dependabot PR needs a rebase request; nothing to do"
           exit 0
         fi
         if [ -n "${DRY_RUN:-}" ]; then

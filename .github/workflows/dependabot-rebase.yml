@@ -2,11 +2,11 @@ name: Dependabot rebase
 
 # Keeps stacked Dependabot PRs moving. The ruleset requires branches to be up to
 # date and there is no merge queue, so when one Dependabot PR merges, the other
-# armed ones go BEHIND and Dependabot only rebases them on conflicts. Each push
-# to main, and a 15 minute schedule, asks Dependabot to rebase the oldest armed, BEHIND Dependabot PR (one
-# per run, so they merge in sequence). The logic is the `dependabot:rebase-next`
-# task. No PR code is checked out or run. See CONTRIBUTING.md, "Dependabot
-# rebase".
+# armed ones go BEHIND and Dependabot only rebases them on conflicts. Each run
+# (push to main, a 15 minute schedule, or by hand) asks Dependabot to rebase the
+# oldest armed, BEHIND Dependabot PR without a pending request, one PR per run.
+# The logic is the `dependabot:rebase-next` task. No PR code is checked out or
+# run. See CONTRIBUTING.md, "Dependabot rebase".
 on:
   push:
     branches: [main]
