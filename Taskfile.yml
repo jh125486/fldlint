@@ -860,6 +860,51 @@ tasks:
         fi
         echo "ok   invalid base ref fails without output"
 
+  dependabot:rebase-next:
+    desc: Comment `@dependabot rebase` on the oldest open Dependabot PR that has auto-merge armed and is BEHIND main (one PR per run; run by dependabot-rebase.yml on a schedule, on pushes to main and by hand; skips a PR that already has a newer rebase comment than its last commit). Needs gh and GH_TOKEN; DRY_RUN=1 only prints; REBASE_WAIT sets the seconds between retries while a state is UNKNOWN (default 10, 6 tries)
+    cmds:
+      - |
+        set -eu
+        repo=${GITHUB_REPOSITORY:-jh125486/fldlint}
+        pick='[.[] | select(.author.login == "app/dependabot" or .author.login == "dependabot[bot]") | select(.autoMergeRequest != null)]'
+        try=1
+        while :; do
+          prs=$(gh pr list --repo "$repo" --state open --limit 100 --json number,author,autoMergeRequest,mergeStateStatus)
+          unknown=$(printf '%s' "$prs" | jq "$pick | map(select(.mergeStateStatus == \"UNKNOWN\")) | length")
+          # mergeStateStatus is computed lazily and is UNKNOWN right after a push.
+          if [ "$unknown" -eq 0 ] || [ "$try" -ge 6 ]; then break; fi
+          echo "$unknown armed Dependabot PR(s) UNKNOWN (try $try of 6); waiting"
+          sleep "${REBASE_WAIT:-10}"
+          try=$((try + 1))
+        done
+        behind=$(printf '%s' "$prs" | jq -r "$pick | map(select(.mergeStateStatus == \"BEHIND\")) | sort_by(.number) | .[].number")
+        # A rebase comment newer than the PR's last commit means the request is still
+        # pending (or ignored): skip that PR with a warning and take the next one.
+        # Every gh call is captured on its own, so a failure aborts the task (set -e)
+        # instead of looking like "nothing pending".
+        n=""
+        for c in $behind; do
+          last=$(gh pr view "$c" --repo "$repo" --json commits --jq '.commits[-1].committedDate')
+          [ -n "$last" ] || { echo "::error::no last commit date for PR #$c" >&2; exit 1; }
+          asked=$(gh api "repos/$repo/issues/$c/comments" --paginate --jq ".[] | select(.body == \"@dependabot rebase\" and .created_at > \"$last\") | .id")
+          if [ -n "$asked" ]; then
+            echo "::warning::PR #$c has a pending '@dependabot rebase' request (newer than its last commit); skipped"
+            continue
+          fi
+          n=$c
+          break
+        done
+        if [ -z "$n" ]; then
+          echo "No armed Dependabot PR needs a rebase request; nothing to do"
+          exit 0
+        fi
+        if [ -n "${DRY_RUN:-}" ]; then
+          echo "DRY_RUN: would comment '@dependabot rebase' on PR #$n"
+          exit 0
+        fi
+        echo "Commenting '@dependabot rebase' on PR #$n"
+        gh pr comment "$n" --repo "$repo" --body '@dependabot rebase'
+
   workflows:test:
     desc: CI change classifier tests, release-pipeline guards (the Go release-config tests in tools/ for heredoc syntax and ESLint, config shape and Release Please versions) and the Dependabot auto-merge guards (the verifiers, and the strict structure test of dependabot-auto-merge.yml)
     cmds:

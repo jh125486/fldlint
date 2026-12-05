@@ -57,6 +57,7 @@ Locally, `task check` runs `check:shared`, `check:go`, `check:js`, `java:lint` a
 | `task ci:classify:test` | Runs the CI change classifier's table tests (also run by `task workflows:test`) |
 | `task release:prepare` | Materializes the Release Please candidate locally for a signed commit (needs `FLDLINT_RELEASE_METADATA`); builds `tools/cmd/prepare-release-pr` and runs it under the pinned `release-please`; see [docs/releasing.md](docs/releasing.md). The release-config guard tests (`tools/internal/releasecheck`) run in `task workflows:test` |
 | `task verifiers:build` | Builds the Dependabot auto-merge verifiers (`tools/cmd/verify-pr-commits`, `tools/cmd/verify-action-pins`) into `tmp/bin`, reproducibly and offline; the `build-verifier` job runs it from the PR's base commit (see "Dependabot auto-merge") |
+| `task dependabot:rebase-next` | Comments `@dependabot rebase` on the oldest open Dependabot PR that has auto-merge armed and is BEHIND `main` (needs `gh` and `GH_TOKEN`; `DRY_RUN=1` only prints which PR it would comment on); run by `dependabot-rebase.yml` |
 | `task workflows:test` | The change classifier tests, the release-config guards and the Dependabot auto-merge guards (the verifiers' tests and the strict structure test of `dependabot-auto-merge.yml`); also run by `task check:shared` |
 | `task workflows:lint` | actionlint v1.7.12 (`go run`) and zizmor 1.33.1 (`uvx`, needs [uv](https://docs.astral.sh/uv/)) on `.github/workflows`; run by the `workflows` CI job, not part of `task check` |
 | `task lint` | `js:lint`, `go:lint` and `java:lint` |
@@ -245,6 +246,50 @@ other and to `tools/go.mod` but cannot know the hash: a wrong hash only shows up
 as a red `build-verifier` job on the next Dependabot PR, after which auto-merge
 silently stops arming, so run the step's commands once (or compare the hash by
 hand) before merging a Go bump.
+
+## Dependabot rebase
+
+The ruleset requires branches to be up to date and there is no merge queue, so
+when one Dependabot PR merges, the other Dependabot PRs with auto-merge armed go
+BEHIND and wait, because Dependabot only rebases on conflicts.
+`.github/workflows/dependabot-rebase.yml` calls `task dependabot:rebase-next`,
+which posts one `@dependabot rebase` comment on the oldest open PR that is
+authored by Dependabot, has auto-merge armed, has merge state `BEHIND` and has
+no pending request. One PR per run, so the PRs are rebased and merged one after
+another. If none qualifies it exits quietly. Right after a push the merge state
+can still be `UNKNOWN`, so the task retries for about a minute before deciding.
+
+A request is pending when an `@dependabot rebase` comment is newer than the PR's
+last commit. Such a PR is skipped with a `::warning::` line in the run log and
+the next BEHIND PR gets the comment instead, so one ignored request does not
+block the others. An ignored request is not retried until a new commit lands on
+that PR. If the warning keeps appearing for a PR, Dependabot is not acting on the
+comment: rebase that PR by hand (comment `@dependabot rebase` as a maintainer) or
+close and let Dependabot recreate it. If a `gh` call fails, the task fails
+instead of commenting.
+
+The job runs only on `main` (`github.ref == 'refs/heads/main'`), so a
+`workflow_dispatch` aimed at another branch cannot run that branch's Taskfile
+with the write token.
+
+The task never touches non-Dependabot PRs, checks out no PR code, and its token
+has `contents: read` and `pull-requests: write` only. Test the selection locally
+with `DRY_RUN=1 task dependabot:rebase-next` (needs `gh` auth).
+
+The workflow runs on a 15 minute schedule, on pushes to `main` and on
+`workflow_dispatch`. The schedule exists because merges made by the Dependabot
+auto-merge workflow are armed with `GITHUB_TOKEN`, and events caused by
+`GITHUB_TOKEN` do not start workflows, so such a merge produces no push run (seen
+on auto-merged bumps); only human merges do. Without the schedule the chain would
+stall after an auto-merge.
+
+Open uncertainty: it is not yet known whether Dependabot honors the command when
+it is posted by `github-actions[bot]` with `GITHUB_TOKEN` (Dependabot may ignore
+bot comments). After merging this workflow, run it once with `workflow_dispatch`
+while a Dependabot PR is BEHIND and check that Dependabot rebases it. If it
+ignores the comment, the fallback is a personal access token or GitHub App token
+for the comment (an owner decision), or commenting `@dependabot rebase` by hand
+as a maintainer.
 
 ## Dependencies
 
