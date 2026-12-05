@@ -268,6 +268,10 @@ comment: rebase that PR by hand (comment `@dependabot rebase` as a maintainer) o
 close and let Dependabot recreate it. If a `gh` call fails, the task fails
 instead of commenting.
 
+The job runs only on `main` (`github.ref == 'refs/heads/main'`), so a
+`workflow_dispatch` aimed at another branch cannot run that branch's Taskfile
+with the write token.
+
 The task never touches non-Dependabot PRs, checks out no PR code, and its token
 has `contents: read` and `pull-requests: write` only. Test the selection locally
 with `DRY_RUN=1 task dependabot:rebase-next` (needs `gh` auth).

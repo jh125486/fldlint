@@ -24,7 +24,8 @@ concurrency:
 
 jobs:
   rebase-next:
-    if: github.repository == 'jh125486/fldlint'
+    # `workflow_dispatch` can target any ref; only main's Taskfile may run with this token.
+    if: github.repository == 'jh125486/fldlint' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
