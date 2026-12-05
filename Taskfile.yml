@@ -309,6 +309,8 @@ tasks:
         (cd go && GOFLAGS=-pgo=off FLDLINT_E2E_PROFILE_DIR="$work/samples" go test -count=1 ./e2e -run '^Test(E2E|PGO)$')
         find "$work/samples" -type f -name '*.pprof' > "$work/samples.list"
         GOFLAGS=-pgo=off go -C go list -f '{{`{{if eq .Name "main"}}{{.Dir}}{{end}}`}}' ./cmd/... > "$work/commands.list"
+        total=$(($(wc -l < "$work/samples.list")))
+        used=0
         while IFS= read -r command_dir; do
           [ -n "$command_dir" ] || continue
           name=${command_dir##*/}
@@ -316,9 +318,10 @@ tasks:
           while IFS= read -r sample; do
             filename=${sample##*/}
             stem=${filename%.pprof}
-            case ${stem##*-} in ''|*[!0-9]*) continue ;; esac
+            # os.CreateTemp appends one random suffix after the last dash, so
+            # dropping it leaves the tool name whatever characters it uses.
             case "$name:${stem%-*}" in
-              "$name:$name"|fldlint-fix:fldlint-vet) set -- "$@" "$sample" ;;
+              "$name:$name"|fldlint-fix:fldlint-vet) set -- "$@" "$sample"; used=$((used + 1)) ;;
             esac
           done < "$work/samples.list"
           if [ "$#" -eq 0 ]; then
@@ -332,6 +335,10 @@ tasks:
             exit 1
           fi
         done < "$work/commands.list"
+        if [ "$used" -ne "$total" ]; then
+          echo "pgo:update: $((total - used)) of $total profiles matched no command" >&2
+          exit 1
+        fi
         while IFS= read -r command_dir; do
           [ -n "$command_dir" ] || continue
           mv "$work/${command_dir##*/}.pgo" "$command_dir/default.pgo"
@@ -362,6 +369,31 @@ tasks:
           bytes=$(wc -c < "$profile")
           printf '%s `%s` (%d bytes)\n' '-' "${profile#"$(pwd -P)/"}" "${bytes##* }"
         done < "$work/commands.list"
+
+  pgo:verify:
+    desc: Run the Go end-to-end scenarios on PGO-built commands and the Go conformance suite with the fldlint profile applied (seconds with a warm build cache); needs profiles from pgo:update
+    cmds:
+      - task: pgo:check
+      - |
+        set -eu
+        root=$(pwd -P)
+        # The end-to-end runner builds the commands itself; -pgo=auto picks each default.pgo.
+        (cd go && GOFLAGS=-pgo=auto go test -count=1 ./e2e)
+        # Test binaries ignore default.pgo, so apply the profile explicitly to everything they link.
+        (cd go && GOFLAGS="-pgo=$root/go/cmd/fldlint/default.pgo" go test -count=1 -run 'TestConformance$' ./conformance)
+
+  pgo:bench:
+    desc: Run the Go benchmarks without and with the fldlint profile and print the comparison (after/before below 1 is faster); writes tmp/pgo/compare.txt (BENCHTIME=200x shortens it, two bench:go runs otherwise)
+    cmds:
+      - |
+        set -eu
+        root=$(pwd -P)
+        mkdir -p tmp/pgo
+        GOFLAGS=-pgo=off task bench:go bench:report
+        cp tmp/bench/report.json tmp/pgo/without.json
+        GOFLAGS="-pgo=$root/go/cmd/fldlint/default.pgo" task bench:go bench:report
+        cp tmp/bench/report.json tmp/pgo/with.json
+        task bench:compare -- tmp/pgo/without.json tmp/pgo/with.json | tee tmp/pgo/compare.txt
 
   e2e:js:
     desc: JS end-to-end scenarios (e2e/js, the ESLint plugin and the codemod through npx codemod; needs network). Not part of 'task check'; CI runs it in the e2e job
@@ -992,7 +1024,7 @@ tasks:
       - task: release:pgo
 
   release:pgo:
-    desc: Refresh and verify profiles for a materialized Go release candidate and record their sizes in its PR body
+    desc: Refresh and verify profiles for a materialized Go release candidate (pgo:update, pgo:check, pgo:verify, pgo:bench) and record their sizes and the benchmark comparison in its PR body
     preconditions:
       - sh: test -n "$FLDLINT_RELEASE_METADATA" && test -f "$FLDLINT_RELEASE_METADATA/body.md"
         msg: Set FLDLINT_RELEASE_METADATA to the metadata directory from release:prepare
@@ -1008,12 +1040,14 @@ tasks:
         [ "$go_release" = true ] || exit 0
         task pgo:update
         sizes=$(task pgo:check)
-        FLDLINT_PGO_SIZES="$sizes" node -e '
+        task pgo:verify
+        task pgo:bench > /dev/null
+        FLDLINT_PGO_SIZES="$sizes" FLDLINT_PGO_COMPARE="$(cat tmp/pgo/compare.txt)" node -e '
           const fs = require("node:fs");
           const path = process.argv[1];
           const marker = "\n<!-- fldlint-pgo-sizes -->\n";
           const [body] = fs.readFileSync(path, "utf8").split(marker, 1);
-          fs.writeFileSync(path, body + marker + "\n### Go PGO profiles\n\n" + process.env.FLDLINT_PGO_SIZES + "\n");
+          fs.writeFileSync(path, body + marker + "\n### Go PGO profiles\n\n" + process.env.FLDLINT_PGO_SIZES + "\n\nBenchmarks without and with the fldlint profile (after/before below 1 is faster):\n\n```text\n" + process.env.FLDLINT_PGO_COMPARE + "\n```\n");
         ' "$FLDLINT_RELEASE_METADATA/body.md"
 
   workflows:lint:
