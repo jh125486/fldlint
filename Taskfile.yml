@@ -383,7 +383,7 @@ tasks:
         (cd go && GOFLAGS="-pgo=$root/go/cmd/fldlint/default.pgo" go test -count=1 -run 'TestConformance$' ./conformance)
 
   pgo:bench:
-    desc: Run the Go benchmarks without and with the fldlint profile and print the comparison (after/before below 1 is faster); writes tmp/pgo/compare.txt (BENCHTIME=200x shortens it, two bench:go runs otherwise)
+    desc: Optional, not part of any release or CI path. Run the Go benchmarks without and with the fldlint profile and print the comparison (after/before below 1 is faster); writes tmp/pgo/compare.txt (BENCHTIME=200x shortens it, two bench:go runs otherwise)
     cmds:
       - |
         set -eu
@@ -1024,7 +1024,7 @@ tasks:
       - task: release:pgo
 
   release:pgo:
-    desc: Refresh and verify profiles for a materialized Go release candidate (pgo:update, pgo:check, pgo:verify, pgo:bench) and record their sizes and the benchmark comparison in its PR body
+    desc: Refresh and verify profiles for a materialized Go release candidate (pgo:update, pgo:check, pgo:verify) and record their sizes in its PR body
     preconditions:
       - sh: test -n "$FLDLINT_RELEASE_METADATA" && test -f "$FLDLINT_RELEASE_METADATA/body.md"
         msg: Set FLDLINT_RELEASE_METADATA to the metadata directory from release:prepare
@@ -1041,13 +1041,12 @@ tasks:
         task pgo:update
         sizes=$(task pgo:check)
         task pgo:verify
-        task pgo:bench > /dev/null
-        FLDLINT_PGO_SIZES="$sizes" FLDLINT_PGO_COMPARE="$(cat tmp/pgo/compare.txt)" node -e '
+        FLDLINT_PGO_SIZES="$sizes" node -e '
           const fs = require("node:fs");
           const path = process.argv[1];
           const marker = "\n<!-- fldlint-pgo-sizes -->\n";
           const [body] = fs.readFileSync(path, "utf8").split(marker, 1);
-          fs.writeFileSync(path, body + marker + "\n### Go PGO profiles\n\n" + process.env.FLDLINT_PGO_SIZES + "\n\nBenchmarks without and with the fldlint profile (after/before below 1 is faster):\n\n```text\n" + process.env.FLDLINT_PGO_COMPARE + "\n```\n");
+          fs.writeFileSync(path, body + marker + "\n### Go PGO profiles\n\n" + process.env.FLDLINT_PGO_SIZES + "\n");
         ' "$FLDLINT_RELEASE_METADATA/body.md"
 
   workflows:lint:

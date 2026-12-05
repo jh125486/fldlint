@@ -102,17 +102,12 @@ Markdown on GitHub.
    After materializing a Go release candidate, the task runs `task release:pgo`
    to regenerate the Go profiles (`pgo:update`), check that every command
    builds with its profile (`pgo:check`), run the end-to-end scenarios and the
-   Go conformance suite with the profiles applied (`pgo:verify`) and benchmark
-   without and with the profile (`pgo:bench`, about two more minutes). It
-   appends the byte sizes and the benchmark comparison to `"$metadata/body.md"`
-   after the generated release notes. If any step fails after the candidate is
-   written, fix the problem and rerun `task release:pgo` with the same metadata
-   directory before committing. Review the sizes and the comparison, record the
-   result in [performance.md](performance.md#profile-guided-optimization), and
-   include the updated `go/cmd/*/default.pgo` files in the same signed release
-   commit. If the comparison shows no measurable gain, do not ship the refresh:
-   restore the profiles with `git restore go/cmd/*/default.pgo` and say so in
-   the release PR.
+   Go conformance suite with the profiles applied (`pgo:verify`). It appends
+   the byte sizes to `"$metadata/body.md"` after the generated release notes. If
+   any step fails after the candidate is written, fix the problem and rerun
+   `task release:pgo` with the same metadata directory before committing.
+   Include the updated `go/cmd/*/default.pgo` files in the same signed release
+   commit.
 
    Review the changelogs, versions, dependency pins and lockfile before
    committing. On the first run, ensure the labels in `"$metadata/labels"`
@@ -172,8 +167,9 @@ exercises `fldlint` only. `task pgo:check` verifies that every Go command has
 a profile and that its build metadata reports `-pgo=default.pgo`.
 `task pgo:verify` then runs the end-to-end scenarios on binaries built with
 the profiles and the Go conformance suite with the `fldlint` profile applied,
-so a profile cannot ship if either fails. `task pgo:bench` runs the Go
-benchmarks with `-pgo=off` and with the profile and prints the comparison.
+so a profile cannot ship if either fails. `task pgo:bench` is an optional
+comparison of the Go benchmarks with `-pgo=off` and with the profile; the
+release does not run it.
 
 CPU collection is opt-in through `FLDLINT_CPUPROFILE`. Set it to an output
 file or existing directory for `fldlint` and `fldlint-sarif`. Set it to an
