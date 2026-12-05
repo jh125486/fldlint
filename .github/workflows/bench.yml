@@ -1,10 +1,10 @@
 name: Bench
 
 # Issue #21 Part 3: scheduled benchmark run compared with the budgets in
-# docs/performance.md. Informational: shared runners are noisy and slower than the
-# machine the budgets were measured on, so this never gates a pull request and the
-# comparison step never fails the job. The summary goes to the job summary and the
-# report is kept as an artifact. No secrets; no dependency caches are restored or saved.
+# docs/performance.md. Informational: shared runners are noisy, so this never gates
+# a pull request and the comparison step never fails the job. The summary goes to
+# the job summary and the report is kept as an artifact. No secrets; no dependency
+# caches are restored or saved.
 on:
   schedule:
     - cron: "43 4 * * 2" # Tuesdays 04:43 UTC
