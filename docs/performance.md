@@ -325,41 +325,48 @@ corpus-repository `dryRun` is not measured here: it needs a network clone;
 
 ## Budgets
 
-Budgets are about 2x the recorded p50 (Go rows are means, JS and Java rows
-medians, as noted above), taken as the typical of the first baseline above and a second `task bench` run on the same machine (Apple
-M5 Pro, Darwin 27.2.0 arm64, Go 1.27.4, Node v26.13.1, OpenJDK 21). Both were
-single noisy runs on a laptop that was doing other work, so a budget is an
-order-of-magnitude tripwire, not a measurement. Only benchmarks that are not
+Budgets are twice the median of three serial `workflow_dispatch` runs on
+2026-12-04, rounded to two significant digits. The runs used main commit
+`e4093578c79ecd2c709e9578de78654feb13b509`:
+[1](https://github.com/jh125486/fldlint/actions/runs/47436688394),
+[2](https://github.com/jh125486/fldlint/actions/runs/47436720528),
+[3](https://github.com/jh125486/fldlint/actions/runs/47437361641).
+Each used an `ubuntu-latest` runner (Linux x64, AMD EPYC 9V74, 4 logical CPUs,
+16 GB), Go 1.26.0, Node 24.22.3 and Temurin JDK 21.0.13.1. All parts and
+scaling guards passed. The table retains the per-row median even after the
+30-day report artifacts expire. Each Go run reports a `testing.B` mean; each JS
+and Java run reports its own median. Shared runners are noisy, so these budgets
+are tripwires, not precise measurements. Only benchmarks that are not
 sub-microsecond noise are budgeted (the dynamic-key and method-expression
-planner paths at about 25 ns, and the Java planner at 5 ns, are not).
+planner paths and the Java planner are not).
 
 The machine-readable copy is `scripts/bench/budgets.json`; this table must match
-it (change both together, and re-measure on a quiet machine first). The names are
+it (change both together, and re-measure on comparable runners first). The names are
 the `name` values of `tmp/bench/report.json`; every budget is ns per operation of
 the whole benchmark, not per call.
 
-| Benchmark | Budget |
-|-----------|-------:|
-| `conformance/DetectSite/static-key` | 11 us |
-| `conformance/Plan/static-key` | 1.2 us |
-| `conformance/AnalyzerPackage/calls=1` | 74 us |
-| `conformance/AnalyzerPackage/calls=100` | 690 us |
-| `conformance/AnalyzerPackage/calls=1000` | 11 ms |
-| `conformance/AnalyzerPackage/funcs=1000` | 28 ms |
-| `internal/sarif/Convert/files=1000` | 43 ms |
-| `internal/sarif/Convert/onefile=10000` | 430 ms |
-| `core/analyze/calls=100` | 29 ms |
-| `core/analyze/calls=1000` | 350 ms |
-| `core/analyze/large-file` | 380 ms |
-| `core/rewrite/calls=1000` | 370 ms |
-| `eslint/no-rules` | 510 ms |
-| `eslint/all-rules(12)` | 540 ms |
-| `codemod/tree` | 390 ms |
-| `binding-proof/prove/calls=1000` | 8 ms |
-| `recipe/migrate/calls=1` | 100 ms |
-| `recipe/migrate/calls=100` | 200 ms |
-| `recipe/migrate/calls=1000` | 2.7 s |
-| `rewrite-dryrun/smoke` | 11 s |
+| Benchmark | Runner median (ns/op) | Budget |
+|-----------|----------------------:|-------:|
+| `conformance/DetectSite/static-key` | 12526 | 25 us |
+| `conformance/Plan/static-key` | 1369 | 2.7 us |
+| `conformance/AnalyzerPackage/calls=1` | 60077 | 120 us |
+| `conformance/AnalyzerPackage/calls=100` | 660005 | 1.3 ms |
+| `conformance/AnalyzerPackage/calls=1000` | 7601806 | 15 ms |
+| `conformance/AnalyzerPackage/funcs=1000` | 15860353 | 32 ms |
+| `internal/sarif/Convert/files=1000` | 24248784 | 48 ms |
+| `internal/sarif/Convert/onefile=10000` | 233271091 | 470 ms |
+| `core/analyze/calls=100` | 37106376 | 74 ms |
+| `core/analyze/calls=1000` | 466788900 | 930 ms |
+| `core/analyze/large-file` | 487758202 | 980 ms |
+| `core/rewrite/calls=1000` | 453809094 | 910 ms |
+| `eslint/no-rules` | 630460735 | 1.3 s |
+| `eslint/all-rules(12)` | 786767444 | 1.6 s |
+| `codemod/tree` | 432061336 | 860 ms |
+| `binding-proof/prove/calls=1000` | 6985361 | 14 ms |
+| `recipe/migrate/calls=1` | 85502473 | 170 ms |
+| `recipe/migrate/calls=100` | 182259243 | 360 ms |
+| `recipe/migrate/calls=1000` | 2627516250 | 5.3 s |
+| `rewrite-dryrun/smoke` | 8120845023 | 16 s |
 
 `task bench:budget` compares `tmp/bench/report.json` (or `REPORT=<file>`) with
 `scripts/bench/budgets.json` and prints a Markdown table (also appended to
@@ -372,11 +379,9 @@ slow result, and no pull request runs it. It needs nothing beyond the Go toolcha
 
 `.github/workflows/bench.yml` runs `task bench` and `task bench:budget` weekly
 and on `workflow_dispatch`, and uploads `tmp/bench` as the `bench-report`
-artifact. The budgets come from a laptop and a hosted runner has a slower, shared
-CPU, so expect `OVER` rows there until the budgets are re-based on a few runner
-reports: take the p50 of several `bench-report` artifacts and update the file and
-this table. Compare a runner report with an earlier one using `task bench:compare`,
-not with the laptop numbers.
+artifact. To re-base, take the median of several comparable `bench-report`
+artifacts and update the file and this table together. Compare a runner report
+with an earlier one using `task bench:compare`, not with the laptop numbers.
 
 ## Fuzzing
 
@@ -385,17 +390,24 @@ not with the laptop numbers.
 `-fuzz` target at a time. The targets are found by grepping `*_test.go` for
 `func Fuzz...(`, so a new target is picked up without editing the task
 (`FuzzUTF16Col`, `FuzzNormalizePath` and `FuzzPlanner` today; `FUZZ_ONLY=<Target>`
-runs one). The committed corpora stay under each package's `testdata/fuzz`.
+runs one). The decision is to keep a small, curated seed corpus under each
+package's `testdata/fuzz`, rather than persist the runner's entire generated
+corpus. The checked-in seeds and seeds in the fuzz functions are replayed by
+ordinary Go tests as well as used to start fuzzing.
 `.github/workflows/fuzz.yml` runs it weekly and on `workflow_dispatch`, never on
 a pull request. A failing input is minimised by Go into `testdata/fuzz/<Target>/`;
 the task copies such new files to `tmp/fuzz/failing`, lists them in the job
 summary, and the workflow uploads `tmp/fuzz` as the `fuzz-result` artifact. Add
-the file to the repository with the fix. Newly found interesting inputs that do
-not fail stay in the Go build cache and are not kept.
+the file to the repository with the fix, after reviewing its contents. Newly
+found interesting inputs that do not fail stay in the Go build cache and are
+ephemeral on the runner; coverage learned in one scheduled run is not carried
+over to the next. A contributor may add a non-failing input when it exercises a
+distinct useful edge case. For a bulk corpus change, the author must minimize
+and deduplicate candidates, explain the behavior each adds, and submit them in
+a PR for a human to review individually; do not commit an unreviewed cache dump.
 
 ## What this does not do
 
-- Budgets are not re-based on CI runner numbers yet, and nothing fails on a
-  regression: the scheduled comparison is for a human to read.
+- Nothing fails on a regression: the scheduled comparison is for a human to read.
 - No profile or flame graph output; use `go test -cpuprofile`, `node --cpu-prof`
   or a Java profiler on the same generators when a number moves.

@@ -1,7 +1,7 @@
 ### Benchmark budgets (tolerance -1x; informational, never a gate)
 
 Measured on go: Apple M5 Pro; js: Apple M5 Pro; java: Apple M5 Pro.
-Budgets were set at about 2x the p50 measured on a different machine, so a shared runner can legitimately read slower.
+Budgets are based on hosted-runner measurements; shared runners are noisy. See docs/performance.md.
 
 | Benchmark | Measured | Budget | Limit | Status |
 |-----------|---------:|-------:|------:|--------|
