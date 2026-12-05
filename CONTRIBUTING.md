@@ -252,24 +252,31 @@ hand) before merging a Go bump.
 The ruleset requires branches to be up to date and there is no merge queue, so
 when one Dependabot PR merges, the other Dependabot PRs with auto-merge armed go
 BEHIND and wait, because Dependabot only rebases on conflicts.
-`.github/workflows/dependabot-rebase.yml` runs on every push to `main` (and on
-`workflow_dispatch`) and calls `task dependabot:rebase-next`, which posts one
-`@dependabot rebase` comment on the oldest open PR that is authored by
-Dependabot, has auto-merge armed and has merge state `BEHIND`. One PR per run:
-each merge pushes to `main` and starts the next run, so the PRs merge in
-sequence. If none qualifies it exits quietly. Right after a push the merge state
-can still be `UNKNOWN`, so the task retries for about a minute before deciding.
-It never touches non-Dependabot PRs, checks out no PR code, and its token has
+`.github/workflows/dependabot-rebase.yml` calls `task dependabot:rebase-next`,
+which posts one `@dependabot rebase` comment on the oldest open PR that is
+authored by Dependabot, has auto-merge armed and has merge state `BEHIND`. One
+PR per run, so the PRs are rebased and merged one after another. If none qualifies it exits quietly. Right after a push the
+merge state can still be `UNKNOWN`, so the task retries for about a minute before
+deciding. It does not comment again while an earlier `@dependabot rebase`
+comment is newer than the PR's last commit (the rebase is still pending). It
+never touches non-Dependabot PRs, checks out no PR code, and its token has
 `contents: read` and `pull-requests: write` only. Test the selection locally with
 `DRY_RUN=1 task dependabot:rebase-next` (needs `gh` auth).
+
+The workflow runs on a 15 minute schedule, on pushes to `main` and on
+`workflow_dispatch`. The schedule exists because merges made by the Dependabot
+auto-merge workflow are armed with `GITHUB_TOKEN`, and events caused by
+`GITHUB_TOKEN` do not start workflows, so such a merge produces no push run (seen
+on auto-merged bumps); only human merges do. Without the schedule the chain would
+stall after an auto-merge.
 
 Open uncertainty: it is not yet known whether Dependabot honors the command when
 it is posted by `github-actions[bot]` with `GITHUB_TOKEN` (Dependabot may ignore
 bot comments). After merging this workflow, run it once with `workflow_dispatch`
 while a Dependabot PR is BEHIND and check that Dependabot rebases it. If it
 ignores the comment, the fallback is a personal access token or GitHub App token
-for the comment (an owner decision), or rebasing by hand (`@dependabot rebase`
-as a maintainer).
+for the comment (an owner decision), or commenting `@dependabot rebase` by hand
+as a maintainer.
 
 ## Dependencies
 

@@ -3,13 +3,17 @@ name: Dependabot rebase
 # Keeps stacked Dependabot PRs moving. The ruleset requires branches to be up to
 # date and there is no merge queue, so when one Dependabot PR merges, the other
 # armed ones go BEHIND and Dependabot only rebases them on conflicts. Each push
-# to main asks Dependabot to rebase the oldest armed, BEHIND Dependabot PR (one
+# to main, and a 15 minute schedule, asks Dependabot to rebase the oldest armed, BEHIND Dependabot PR (one
 # per run, so they merge in sequence). The logic is the `dependabot:rebase-next`
 # task. No PR code is checked out or run. See CONTRIBUTING.md, "Dependabot
 # rebase".
 on:
   push:
     branches: [main]
+  # Merges that Dependabot auto-merge arms with GITHUB_TOKEN do not start push
+  # workflows, so the schedule is what keeps the chain going after those.
+  schedule:
+    - cron: '*/15 * * * *'
   workflow_dispatch:
 
 permissions: {}
