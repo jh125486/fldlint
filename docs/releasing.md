@@ -122,8 +122,8 @@ Markdown on GitHub.
      --body-file "$metadata/body.md" --label "$(cat "$metadata/labels")"
    ```
 
-   Wait for `check (22)`, `check (24)`, `check (26)`, `dco` and the usual PR
-   reviews before the maintainer squash-merges.
+   Wait for `shared`, `go`, `js`, `check (22)`, `check (24)`, `check (26)`, `dco`
+   and the usual PR reviews before the maintainer squash-merges.
 4. Do not prepare Java or golangci-lint module release PRs yet: neither is an
    active Release Please component. After `go/v0.1.0` exists, update
    `go/golangci/go.mod` to require that tag and remove its local `replace`. In
