@@ -26,12 +26,13 @@ Install it once: `brew install go-task`, or `mise use -g go-task`, or
 `go install github.com/go-task/task/v3/cmd/task@latest`. CI pins go-task 3.54.0 (bumped deliberately in `.github/workflows/ci.yml`); any recent 3.x works locally. It is a developer
 tool, not a project dependency: nothing in `go.mod` or `package.json` uses it.
 
-Locally, `task check` runs `check:shared`, `check:go`, `check:js`, `java:lint` and `java:test` (`java:smoke` is separate). CI does not call `task check` as one job; see "CI" below. The separate non-required `typescript-next` canary runs `task js:ts-next`, which `task check` does not include.
+Locally, `task check` runs `check:shared`, `check:go`, `js:lint`, `js:test`, `check:js` and `check:java` (`java:lint`, `java:test`; `java:smoke` is separate). CI does not call `task check` as one job; see "CI" below. The separate non-required `typescript-next` canary runs `task js:ts-next`, which `task check` does not include.
 
 | Task | Does |
 |------|------|
 | `task` / `task --list` | Lists tasks |
-| `task check` | `check:shared`, `check:go`, `check:js`, `java:lint`, `java:test` (the full local gate; CI runs the parts per area, see "CI" below) |
+| `task check` | `check:shared`, `check:go`, `js:lint`, `js:test`, `check:js`, `check:java` (`java:lint`, `java:test`) (the full local gate; CI runs the parts per area, see "CI" below) |
+| `task check:shared`, `task check:go`, `task check:js`, `task check:node`, `task check:java` | The parts CI runs as separate jobs: language-independent checks; Go lint and tests; the JS checks that do not depend on the Node version (`js:types-floor`); JS lint, tests and parity (run on every Node version); Java lint and tests |
 | `task spec:check` | Validates `rules.yaml` and every `case.yaml` (the one YAML loader), runs the codegens including `spec/generated/spec.json`, fails on drift, then runs `spec:tags` |
 | `task spec:gen` | Validates the spec and regenerates `spec/generated/spec.json` and the committed JS and Go rule tables |
 | `task spec:tags` | Checks mandatory shape-tag coverage (`bool-variation` only) and a rewrite case per rule for each language with a template (`ALLOW_EMPTY=1` tolerates missing fixtures) |
@@ -68,8 +69,12 @@ Locally, `task check` runs `check:shared`, `check:go`, `check:js`, `java:lint` a
 
 CI (`.github/workflows/ci.yml`) uses `task ci:classify` to classify the changed paths into go, js, java, shared and workflows flags and runs work per area; a docs-only change skips most of it, and pushes to `main` run everything. The jobs:
 
-- `check` (matrix of Node 22, 24 and 26; which checks are required is set by the repository ruleset, not by this file). The Node 22 leg (the 22.13.0 engines floor) runs `task check:shared` when `shared` is set, `task check:go` when `go` is set and `task check:js` when `js` is set. The Node 24 and 26 legs run `task check:node` when `js` is set. The job sets `FLDLINT_SKIP_JAVA=1` and has no JDK.
-- `java` (not required): `task java:lint java:test java:smoke`, gated by the `java` flag.
+- `shared`: `task check:shared` (spec:check, workflows:test, corpus and bench tool tests, parity) when `shared` is set (any non-docs change), on Node 22.13.0 with Go.
+- `go`: `task check:go` (Go lint and race tests, the golangci plugin and tools modules, the Go corpus self-test) when `go` is set. Go only, no Node setup.
+- `js`: `task check:js`, the JS checks that do not depend on the Node runtime version (today `js:types-floor`), once on Node 22.13.0, when `js` is set.
+- `check` (matrix of Node 22, 24 and 26; 22 is the 22.13.0 engines floor). Every leg runs `task check:node` (JS typecheck and ESLint, JS tests, parity) when `js` is set.
+- `shared`, `go`, `js` and `check` run as parallel jobs, set `FLDLINT_SKIP_JAVA=1` and have no JDK. Each always reports under its own name: a step that does not apply is skipped and the job succeeds, and if the classifier (`changes`) fails they fail instead of skipping. Which of them are required checks is set by the repository ruleset, not by this file. `shared` and `go` each use a setup-go cache key of their own, so the `go` job keeps its golangci-lint and race build cache.
+- `java` (not required): `task check:java java:smoke` (`check:java` is `java:lint` then `java:test`), gated by the `java` flag.
 - `e2e` (not required): `task e2e:js e2e:java`, gated by the `js` or `java` flag.
 - `conformance` (not required): `task conformance:matrix conformance:gate`, every language's fixture harness in report mode. The matrix (`pass`, `fail`, `pending`, `n/a` per case and language) goes to the job summary and `tmp/conformance/conformance.json` is uploaded. `n/a` means the case has no `expect.<lang>` in `spec/generated/spec.json`; `pending` means it has one but the harness did not run it. `FLDLINT_ENGINES` lists the languages whose `pending` or `fail` cases fail the job. Gated by the go, js or java flag.
 - `golangci-plugin` (not required): `task go:plugin-smoke`, gated by the `go` flag.
