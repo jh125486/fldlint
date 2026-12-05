@@ -325,31 +325,9 @@ corpus-repository `dryRun` is not measured here: it needs a network clone;
 
 ## Profile-guided optimization
 
-`task pgo:bench` runs the Go benchmarks twice, with `-pgo=off` and with the
-`fldlint` command profile (`go/cmd/fldlint/default.pgo`) applied to everything
-the test binaries link, and prints the `bench:compare` table
-(`tmp/pgo/compare.txt`). Test binaries ignore `default.pgo`, hence the explicit
-profile. A release refreshes the profiles only if this comparison shows a gain
-that repeats; record the table and the verdict here and in the release PR (see
-[releasing.md](releasing.md#go-profile-guided-optimization)).
-
-Measured on the machine of the first baseline, Go 1.27.4, two consecutive runs
-of the committed profiles, laptop under normal load. After/before (below 1 is
-faster) per benchmark family:
-
-| Family | Run 1 | Run 2 |
-|--------|------:|------:|
-| `AnalyzerPackage` (8 sizes) | 0.92 to 1.02 | 0.96 to 1.07 |
-| `DetectSite` (5 shapes) | 0.96 to 1.00 | 0.96 to 1.02 |
-| `Plan` (5 shapes) | 0.96 to 0.98 | 1.01 to 1.07 |
-| `sarif.Convert` (6 sizes) | 0.95 to 1.05 | 0.99 to 1.06 |
-
-Run 1 looked like a 2 to 4 percent gain on the detection and planning paths.
-Run 2 shows none, with several rows slower, so the effect is inside the noise of
-a shared machine. The end-to-end scenario timings were not compared: they are
-dominated by `go build` and `go vet` process start-up, not by the analyzer. On
-this evidence PGO is not a measurable gain for these workloads; the profiles
-stay only while the maintainers decide whether the maintenance is worth it.
+`task pgo:bench` optionally compares the Go benchmarks with `-pgo=off` and with
+the `fldlint` command profile applied. It is not part of the release flow; see
+[releasing.md](releasing.md#go-profile-guided-optimization).
 
 ## Budgets
 
