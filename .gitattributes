@@ -11,3 +11,6 @@ e2e/** -text
 
 # Encoding fixtures for the no-fix analyzer tests are byte-exact (BOM, CRLF, mixed).
 go/analyzer/testdata/src/enc*/** -text
+
+# Go profile-guided optimization inputs are compressed protobufs.
+go/cmd/**/default.pgo binary

@@ -99,6 +99,21 @@ Markdown on GitHub.
    checks that the pins in this file, the Taskfile, the config schema URL and
    the action agree.
 
+   After materializing a Go release candidate, the task runs `task release:pgo`
+   to regenerate the Go profiles (`pgo:update`), check that every command
+   builds with its profile (`pgo:check`), run the end-to-end scenarios and the
+   Go conformance suite with the profiles applied (`pgo:verify`) and benchmark
+   without and with the profile (`pgo:bench`, about two more minutes). It
+   appends the byte sizes and the benchmark comparison to `"$metadata/body.md"`
+   after the generated release notes. If any step fails after the candidate is
+   written, fix the problem and rerun `task release:pgo` with the same metadata
+   directory before committing. Review the sizes and the comparison, record the
+   result in [performance.md](performance.md#profile-guided-optimization), and
+   include the updated `go/cmd/*/default.pgo` files in the same signed release
+   commit. If the comparison shows no measurable gain, do not ship the refresh:
+   restore the profiles with `git restore go/cmd/*/default.pgo` and say so in
+   the release PR.
+
    Review the changelogs, versions, dependency pins and lockfile before
    committing. On the first run, ensure the labels in `"$metadata/labels"`
    exist on GitHub. Preserve the generated title, branch name, body and labels
@@ -145,6 +160,35 @@ Markdown on GitHub.
 7. Run the [README quickstarts](../README.md#quickstarts) for the released
    artifacts from a clean project using the public registries. Update the
    README milestone table after confirming the results.
+
+## Go profile-guided optimization
+
+Run `task pgo:update` from the repository root to regenerate the profiles
+outside of release preparation. It builds the commands with `-pgo=off`, runs
+the offline Go end-to-end scenarios and an enlarged mixed fixture, then merges
+the samples by command. The fixture exercises `fldlint`, `fldlint-sarif`, and
+the `fldlint-fix` driver through `go vet` and `go fix`. The Go corpus runner
+exercises `fldlint` only. `task pgo:check` verifies that every Go command has
+a profile and that its build metadata reports `-pgo=default.pgo`.
+`task pgo:verify` then runs the end-to-end scenarios on binaries built with
+the profiles and the Go conformance suite with the `fldlint` profile applied,
+so a profile cannot ship if either fails. `task pgo:bench` runs the Go
+benchmarks with `-pgo=off` and with the profile and prints the comparison.
+
+CPU collection is opt-in through `FLDLINT_CPUPROFILE`. Set it to an output
+file or existing directory for `fldlint` and `fldlint-sarif`. Set it to an
+existing directory for `fldlint-fix` under `go vet` or `go fix`. The end-to-end
+runner sets it for each profiled invocation. The `fldlint-fix` profile covers
+the analyzer callback because the underlying unitchecker driver exits
+internally. Go automatically uses each checked-in `default.pgo` in normal
+command builds.
+
+`go vet` and `go fix` cache analyzer results, and Go does not hash
+`FLDLINT_CPUPROFILE`, so a cached package runs no analyzer and writes no
+profile. When collecting by hand, bypass the cache with `go vet -a`, or pass a
+`-fldlint-cpuprofile=DIR` vet flag with a directory that is new for each
+collection (the flag is part of the cache key). The end-to-end runner does the
+latter, so `task pgo:update` is not affected.
 
 [#4]: https://github.com/jh125486/fldlint/issues/4
 [#12]: https://github.com/jh125486/fldlint/issues/12
