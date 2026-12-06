@@ -1,5 +1,11 @@
 # fldlint
 
+[![Tests](https://github.com/jh125486/fldlint/actions/workflows/ci.yml/badge.svg)](https://github.com/jh125486/fldlint/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/jh125486/fldlint/actions/workflows/codeql.yml/badge.svg)](https://github.com/jh125486/fldlint/actions/workflows/codeql.yml)
+[![Corpus regression](https://github.com/jh125486/fldlint/actions/workflows/corpus.yml/badge.svg)](https://github.com/jh125486/fldlint/actions/workflows/corpus.yml)
+[![Bench](https://github.com/jh125486/fldlint/actions/workflows/bench.yml/badge.svg)](https://github.com/jh125486/fldlint/actions/workflows/bench.yml)
+[![Fuzz](https://github.com/jh125486/fldlint/actions/workflows/fuzz.yml/badge.svg)](https://github.com/jh125486/fldlint/actions/workflows/fuzz.yml)
+
 fldlint finds LaunchDarkly server-SDK flag evaluations in JavaScript/TypeScript,
 Go and Java and rewrites them to OpenFeature when a fixed set of checks passes
 (flag key, context, default type, client binding). Any other call is reported
