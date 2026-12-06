@@ -331,7 +331,9 @@ tasks:
         ver=$(./mvnw -q -B org.apache.maven.plugins:maven-help-plugin:3.6.0:evaluate -Dexpression=project.version -DforceStdout)
         # The consumer JDK: mvnw runs on JAVA_HOME when it is set, else on java from PATH.
         if [ -n "${FLDLINT_SMOKE_JAVA_HOME:-}" ]; then export JAVA_HOME="$FLDLINT_SMOKE_JAVA_HOME"; fi
-        jdk=$("${JAVA_HOME:+$JAVA_HOME/bin/}java" -version 2>&1 | head -n 1)
+        java_bin="${JAVA_HOME:+$JAVA_HOME/bin/}java"
+        if [ -n "${JAVA_HOME:-}" ] && [ ! -x "$java_bin" ]; then echo "java:smoke: no java at $java_bin" >&2; exit 1; fi
+        jdk=$("$java_bin" -version 2>&1 | head -n 1)
         echo "java:smoke: dry run on $jdk"
         # All of target/: classes compiled by another JDK must not leak into this run.
         cd smoke && rm -rf target && ../mvnw -B -Dfldlint.version="$ver" \
