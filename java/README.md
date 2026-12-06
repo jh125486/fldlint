@@ -53,6 +53,13 @@ Plan (see [ADR 009](../docs/adr/009-java-openrewrite-recipes.md), status Accepte
   `io.github.jh125486:fldlint-rewrite`, built with Maven against the last Maven
   Central OpenRewrite release (`rewrite-java` 8.90.4). Use with
   `rewrite-maven-plugin` 6.46.1; current-plugin compatibility is UNVERIFIED.
+- Consumer JDKs (issue #157): the smoke project's `dryRun` (Maven 3.9.16 from the
+  wrapper, `rewrite-maven-plugin` 6.46.1, the recipes built on JDK 21) gives the
+  expected patch on Temurin 8, 11, 17, 21, 25 and 26; the `java-jdk` CI matrix and
+  the `java` job (JDK 21) check it. A Java 8 project needs OpenFeature Java SDK
+  1.14.2 or older (1.15.0 and later are Java 11 bytecode). Temurin 27 does not work
+  with plugin 6.46.1: OpenRewrite fails with "Unable to construct Java25Parser"
+  before any recipe runs.
 - Type attribution proves a call is bound to `LDClientInterface` and that an OpenFeature
   `Client` is in scope before anything is rewritten.
 - Rewrites keep primitive typing by appending `.booleanValue()`, `.intValue()` or
