@@ -15,8 +15,8 @@
     "test:jssg": "npm run build --silent && node scripts/gen-jssg-tests.mjs && node scripts/run-jssg.mjs"
   },
   "devDependencies": {
-    "@fldlint/core": "0.0.0",
-    "@fldlint/spec": "0.0.0",
+    "@fldlint/core": "0.1.0",
+    "@fldlint/spec": "0.1.0",
     "@types/node": "^26.6.11",
     "esbuild": "^0.28.2"
   }
