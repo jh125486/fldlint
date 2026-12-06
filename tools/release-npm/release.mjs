@@ -160,7 +160,7 @@ export async function publish({ env, execFileSync, filesystem, fetch, log, Abort
     assert.match(entry?.integrity ?? "", /^sha512-[A-Za-z0-9+/]{86}==$/, `Missing SHA-512 integrity for ${name}`);
     assert.ok(entry.files.some(({ path }) => path === "dist/NOTICE"), `Missing packed NOTICE for ${name}`);
     const version = `${name}@${entry.version}`;
-    const url = `${registry}/${name.replace("/", "%2f")}/${entry.version}`;
+    const url = `${registry}/${name.replaceAll("/", "%2f")}/${entry.version}`;
     const response = await registryFetch(url);
     if (response.status === 404) {
       assert.equal(basename(entry.filename), entry.filename, `Unsafe tarball name for ${name}`);

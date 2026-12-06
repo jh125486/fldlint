@@ -17,7 +17,7 @@ const names = ["@fldlint/spec", "@fldlint/core", "eslint-plugin-fldlint"];
 const alternateDigest = `sha512-${Buffer.alloc(64).toString("base64")}`;
 
 function packageURL(name) {
-  return `${registry}/${name.replace("/", "%2f")}/${version}`;
+  return `${registry}/${name.replaceAll("/", "%2f")}/${version}`;
 }
 
 function addPublishedVersion(responses, entry, { registryIntegrity = entry.integrity, gitCommit = commit } = {}) {
