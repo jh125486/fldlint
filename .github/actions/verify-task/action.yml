@@ -1,0 +1,11 @@
+name: Verify Task binary
+description: Check the installed Task binary before it runs release tasks
+runs:
+  using: composite
+  steps:
+    - name: Verify the Task checksum
+      shell: bash
+      run: |
+        set -euo pipefail
+        # Task 3.54.0 linux_amd64 binary (task_linux_amd64.tar.gz)
+        echo "f00f13e91018d0aa8d4b5dc59ec5b523d0f8941760e33276ea31af7eb86fd61f  $(command -v task)" | sha256sum -c -

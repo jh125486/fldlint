@@ -15,6 +15,55 @@ vars:
   RELEASE_PLEASE: release-please@17.6.0
 
 tasks:
+  # The release guard checks these five definitions before the other tasks.
+  release:npm:verify-checkout:
+    desc: Verify the public repository, release tag and checkout against the workflow commit
+    cmds:
+      - |
+        set -eu
+        if [ "$GITHUB_REPOSITORY" != jh125486/fldlint ] || [ "$REPOSITORY_IS_PRIVATE" != false ]; then
+          echo 'npm provenance requires the public jh125486/fldlint repository' >&2
+          exit 1
+        fi
+        if [ "$RELEASE_TAG" = eslint-plugin-fldlint-v0.0.0 ] ||
+           ! git check-ref-format "refs/tags/$RELEASE_TAG" ||
+           ! printf '%s\n' "$RELEASE_TAG" | grep -Eq '^eslint-plugin-fldlint-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'; then
+          echo 'Expected an eslint-plugin-fldlint tag with a stable release version' >&2
+          exit 1
+        fi
+        commit=$(git rev-parse --verify HEAD)
+        tag_commit=$(git rev-parse --verify --end-of-options "refs/tags/${RELEASE_TAG}^{commit}")
+        if [ "$commit" != "$GITHUB_SHA" ] || [ "$tag_commit" != "$commit" ]; then
+          echo 'Release tag and checkout must match the workflow and provenance commit' >&2
+          exit 1
+        fi
+
+  release:npm:verify-manifests:
+    cmds:
+      - node tools/release-npm/cli.mjs verify-manifests
+
+  release:npm:digest:
+    cmds:
+      - |
+        set -eu
+        cd js
+        npm ci --ignore-scripts
+        npm run build --workspace eslint-plugin-fldlint
+        for package in spec core eslint-plugin; do
+          cp ../LICENSE "packages/$package/LICENSE"
+          # All three package allowlists already include dist.
+          cp ../NOTICE "packages/$package/dist/NOTICE"
+        done
+      - node tools/release-npm/cli.mjs digest
+
+  release:npm:verify-tarballs:
+    cmds:
+      - node tools/release-npm/cli.mjs verify-tarballs
+
+  release:npm:publish:
+    cmds:
+      - node tools/release-npm/cli.mjs publish
+
   default:
     desc: List available tasks
     cmds:
@@ -199,7 +248,7 @@ tasks:
       - cd go && go run {{.GOLANGCI_LINT}} run ./...
 
   tools:test:
-    desc: Run the repository tooling tests (separate module tools/) with the race detector; the release-config ESLint check needs the js dependencies and skips without them
+    desc: Run the repository tooling tests (separate module tools/) with the race detector
     cmds:
       - cd tools && go test -race -count=1 ./...
 
@@ -1015,10 +1064,25 @@ tasks:
         gh pr comment "$n" --repo "$repo" --body '@dependabot rebase'
 
   workflows:test:
-    desc: CI change classifier tests, release-pipeline guards (the Go release-config tests in tools/ for heredoc syntax and ESLint, config shape and Release Please versions) and the Dependabot auto-merge guards (the verifiers, and the strict structure test of dependabot-auto-merge.yml)
+    desc: CI classifier tests, release-pipeline tests and Dependabot auto-merge guards
     cmds:
       - task: ci:classify:test
+      - task: release:npm:test
+      - task: release:npm:lint
       - cd tools && go test -count=1 ./internal/releasecheck/ ./internal/dependabot/ ./internal/automerge/
+
+  release:npm:test:
+    desc: Run offline tests of the npm release tool
+    dir: tools/release-npm
+    cmds:
+      - node --test
+
+  release:npm:lint:
+    desc: Check the npm release tool with the JS workspace's ESLint
+    deps: [js:install]
+    dir: tools/release-npm
+    cmds:
+      - ../../js/node_modules/.bin/eslint .
 
   release:prepare:
     desc: Materialize the Release Please candidate in the clean worktree and refresh profiles for Go releases. Needs FLDLINT_RELEASE_METADATA outside the worktree; see docs/releasing.md
@@ -1062,11 +1126,11 @@ tasks:
         ' "$FLDLINT_RELEASE_METADATA/body.md"
 
   workflows:lint:
-    desc: Test the change classifier, then lint .github/workflows with actionlint (go run) and zizmor (uvx, needs uv)
+    desc: Test workflows, lint them with actionlint, and audit workflows and local actions with zizmor (needs uv)
     cmds:
       - task: workflows:test
       - cd go && go run {{.ACTIONLINT}} -color ../.github/workflows/*.yml
-      - uvx {{.ZIZMOR}} --persona=regular .github/workflows
+      - uvx {{.ZIZMOR}} --persona=regular .github/workflows .github/actions
 
   parity:
     desc: Recompute the shared fingerprint vectors and a baseline in JS and Go; outputs must be byte-identical
