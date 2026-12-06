@@ -109,13 +109,13 @@ func ciStepSettings(ci string) []automerge.Line {
 		if !inSteps {
 			continue
 		}
-		dash := indent == 6 && strings.HasPrefix(line, "- ")
-		switch {
-		case dash:
+		if indent == 6 && strings.HasPrefix(line, "- ") {
 			result = append(result, automerge.Line{Indent: 6, Dash: true})
 			line = strings.TrimPrefix(line, "- ")
 			indent = 8
-		case line == "with:" && indent == 8:
+		}
+		// A step's first key is handled like any other, so "- with:" counts.
+		if line == "with:" && indent == 8 {
 			result = append(result, automerge.Line{Indent: 8, Key: "with"})
 			continue
 		}

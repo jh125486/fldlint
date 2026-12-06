@@ -87,8 +87,9 @@ func TestCheckNPMWorkflowCISources(t *testing.T) {
 	ci := readRepo(t, ".github/workflows/ci.yml")
 	pin := regexp.MustCompile(`actions/checkout@[0-9a-f]{40} # v[0-9.]+`).FindString(ci)
 	version := regexp.MustCompile(`version: [0-9]+\.[0-9]+\.[0-9]+`).FindString(ci)
-	if pin == "" || version == "" {
-		t.Fatal("ci.yml must contain the checkout pin and Task version")
+	taskPin := regexp.MustCompile(`arduino/setup-task@[0-9a-f]{40} # v[0-9.]+`).FindString(ci)
+	if pin == "" || version == "" || taskPin == "" {
+		t.Fatal("ci.yml must contain the checkout and setup-task pins and Task version")
 	}
 	tests := []struct {
 		name, ci, wantErr string
@@ -96,6 +97,7 @@ func TestCheckNPMWorkflowCISources(t *testing.T) {
 		{"pin in comment", strings.ReplaceAll(ci, pin, "actions/checkout@"+strings.Repeat("0", 40)+" # v1") + "\n# uses: " + pin + "\n", "actions/checkout pin must match ci.yml"},
 		{"one CI action SHA drifts", strings.Replace(ci, pin, "actions/checkout@"+strings.Repeat("0", 40)+" # v1", 1), "actions/checkout pin must match ci.yml"},
 		{"one CI action version comment drifts", strings.Replace(ci, pin, strings.Split(pin, " # ")[0]+" # v0.0.0", 1), "actions/checkout pin must match ci.yml"},
+		{"setup-task with inputs before uses", ci + "      - with:\n          " + version + "\n        uses: " + taskPin + "\n", ""},
 		{"quoted unrelated version", ci + "      - uses: ex/ample@v1\n        with:\n          version: \"1.2.3\"\n", ""},
 		{"one CI Task version drifts", strings.Replace(ci, version, "version: 0.0.0", 1), "both Task versions must match ci.yml"},
 		{"expected version in comment", strings.ReplaceAll(ci, version, "version: 0.0.0") + "\n# " + version + "\n", "both Task versions must match ci.yml"},
