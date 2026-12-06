@@ -37,10 +37,15 @@ func TestCheckNPMWorkflow(t *testing.T) {
 	workflow := readRepo(t, ".github/workflows/release-npm.yml")
 	ci := readRepo(t, ".github/workflows/ci.yml")
 	taskVersion := regexp.MustCompile(`version: [0-9]+\.[0-9]+\.[0-9]+`).FindString(workflow)
-	taskPin := regexp.MustCompile(`arduino/setup-task@[0-9a-f]{40}`).FindString(workflow)
-	if taskVersion == "" || taskPin == "" {
-		t.Fatal("workflow is missing the Task version or action pin")
+	taskPin := regexp.MustCompile(`arduino/setup-task@[0-9a-f]{40} # v[0-9.]+`).FindString(workflow)
+	verifier := regexp.MustCompile(`(?m)^      - uses: \.\/\.github/actions/verify-task[^\n]*\n`).FindString(workflow)
+	installer := "      - uses: " + taskPin + "\n        with:\n          " + taskVersion + "\n"
+	installerStart := strings.Index(workflow, installer)
+	verifierStart := strings.Index(workflow, verifier)
+	if taskVersion == "" || taskPin == "" || verifier == "" || installerStart < 0 || verifierStart < installerStart {
+		t.Fatal("workflow is missing the Task installer or verifier")
 	}
+	installerAndVerifier := workflow[installerStart : verifierStart+len(verifier)]
 	tests := []struct {
 		name, old, new, wantErr string
 	}{
@@ -54,11 +59,15 @@ func TestCheckNPMWorkflow(t *testing.T) {
 		{"extra job", "jobs:\n", "jobs:\n  example:\n    runs-on: ubuntu-latest\n", "expected release-npm.yml structure"},
 		{"checkout a mutable tag", "ref: ${{ github.sha }}", "ref: refs/tags/${{ inputs.tag }}", "expected release-npm.yml structure"},
 		{"tool before checkout verification", "run: task release:npm:verify-checkout", "run: task release:npm:verify-tarballs", "expected release-npm.yml structure"},
+		{"missing Task verifier", verifier, "", "expected release-npm.yml structure"},
+		{"Task verifier ahead of installer", installerAndVerifier, verifier + installer, "expected release-npm.yml structure"},
+		{"other local action", "./.github/actions/verify-task", "./.github/actions/other", "action must be pinned to a full SHA"},
+		{"short download pin", regexp.MustCompile(`actions/download-artifact@[0-9a-f]{40}`).FindString(workflow), "actions/download-artifact@abcd", "action must be pinned to a full SHA"},
 		{"skip tarball verification", "run: task release:npm:verify-tarballs", "run: task release:npm:publish", "expected release-npm.yml structure"},
 		{"install packages in publish", "run: task release:npm:publish", "run: npm ci", "single release:npm task call"},
 		{"digest from downloaded metadata", "BUILD_DIGESTS: ${{ needs.build.outputs.digests }}", "BUILD_DIGESTS: ${{ steps.pack.outputs.digests }}", "expected release-npm.yml structure"},
 		{"wrong Task version", taskVersion, "version: 0.0.0", "Task versions must match"},
-		{"unmatched Task pin", taskPin, "arduino/setup-task@" + strings.Repeat("0", 40), "pin must match ci.yml"},
+		{"unmatched Task pin", taskPin, "arduino/setup-task@" + strings.Repeat("0", 40) + " # v0.0.0", "pin must match ci.yml"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -68,6 +77,34 @@ func TestCheckNPMWorkflow(t *testing.T) {
 			}
 			mutated := strings.Replace(workflow, tt.old, tt.new, 1)
 			assertErr(t, releasecheck.CheckNPMWorkflow(mutated, ci), tt.wantErr)
+		})
+	}
+}
+
+func TestCheckNPMWorkflowCISources(t *testing.T) {
+	t.Parallel()
+	workflow := readRepo(t, ".github/workflows/release-npm.yml")
+	ci := readRepo(t, ".github/workflows/ci.yml")
+	pin := regexp.MustCompile(`actions/checkout@[0-9a-f]{40} # v[0-9.]+`).FindString(ci)
+	version := regexp.MustCompile(`version: [0-9]+\.[0-9]+\.[0-9]+`).FindString(ci)
+	if pin == "" || version == "" {
+		t.Fatal("ci.yml must contain the checkout pin and Task version")
+	}
+	tests := []struct {
+		name, ci, wantErr string
+	}{
+		{"pin in comment", strings.ReplaceAll(ci, pin, "actions/checkout@"+strings.Repeat("0", 40)+" # v1") + "\n# uses: " + pin + "\n", "actions/checkout pin must match ci.yml"},
+		{"one CI action SHA drifts", strings.Replace(ci, pin, "actions/checkout@"+strings.Repeat("0", 40)+" # v1", 1), "actions/checkout pin must match ci.yml"},
+		{"one CI action version comment drifts", strings.Replace(ci, pin, strings.Split(pin, " # ")[0]+" # v0.0.0", 1), "actions/checkout pin must match ci.yml"},
+		{"quoted unrelated version", ci + "      - uses: ex/ample@v1\n        with:\n          version: \"1.2.3\"\n", ""},
+		{"one CI Task version drifts", strings.Replace(ci, version, "version: 0.0.0", 1), "both Task versions must match ci.yml"},
+		{"expected version in comment", strings.ReplaceAll(ci, version, "version: 0.0.0") + "\n# " + version + "\n", "both Task versions must match ci.yml"},
+		{"expected version belongs to another step", strings.ReplaceAll(ci, version, "version: 0.0.0") + "      - uses: ex/ample@v1\n        with:\n          " + version + "\n", "both Task versions must match ci.yml"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assertErr(t, releasecheck.CheckNPMWorkflow(workflow, tt.ci), tt.wantErr)
 		})
 	}
 }
@@ -152,6 +189,7 @@ func TestVerify(t *testing.T) {
 	files := []string{
 		".github/workflows/release-npm.yml", ".github/workflows/release-please.yml",
 		"release-please-config.json", ".release-please-manifest.json", "docs/releasing.md", "Taskfile.yml", ".github/workflows/ci.yml",
+		".github/actions/verify-task/action.yml", ".github/workflows/dependabot-auto-merge.yml",
 	}
 	tests := []struct {
 		name    string
@@ -167,6 +205,25 @@ func TestVerify(t *testing.T) {
 		{"manifest path not configured", files[3], `"go"`, `"nope"`, "in manifest but not in config"},
 		{"docs pin drift", files[4], "release-please@17.6.0", "release-please@17.5.0", "release-please versions"},
 		{"taskfile pin drift", files[5], "RELEASE_PLEASE: release-please@17.6.0", "RELEASE_PLEASE: release-please@17.5.0", "release-please versions"},
+		{"comments between tasks", files[5], "  release:npm:digest:", "  # Pack the npm workspaces.\n  \n  release:npm:digest:", ""},
+		{"changed command block comment", files[5], "# All three package allowlists already include dist.", "# Exercise command-block text preservation.", "npm release tasks: release:npm:digest"},
+		{"skip trusted checkout", files[5], "commit=$(git rev-parse --verify HEAD)", "exit 0", "npm release tasks: release:npm:verify-checkout"},
+		{"skip manifest verification", files[5], "node tools/release-npm/cli.mjs verify-manifests", "true", "npm release tasks: release:npm:verify-manifests"},
+		{"skip tarball verification", files[5], "node tools/release-npm/cli.mjs verify-tarballs", "true", "npm release tasks: release:npm:verify-tarballs"},
+		{"weaken digest install", files[5], "cd js\n        npm ci --ignore-scripts", "cd js\n        npm ci", "npm release tasks: release:npm:digest"},
+		{"bypass publish CLI", files[5], "node tools/release-npm/cli.mjs publish", "npm publish release.tgz", "npm release tasks: release:npm:publish"},
+		{"install before publish", files[5], "- node tools/release-npm/cli.mjs publish", "- npm ci\n      - node tools/release-npm/cli.mjs publish", "npm release tasks: release:npm:publish"},
+		{"install through publish dependency", files[5], "  release:npm:publish:", "  release:npm:publish:\n    deps: [js:install]", "npm release tasks: release:npm:publish"},
+		{"allow publish errors", files[5], "  release:npm:publish:", "  release:npm:publish:\n    ignore_error: true", "npm release tasks: release:npm:publish"},
+		{"global environment settings", files[5], "silent: true", "silent: true\n\nenv:\n  NODE_AUTH_TOKEN: token", "unexpected top-level Taskfile setting"},
+		{"shell in global variable", files[5], "vars:\n", "vars:\n  PREPARE:\n    sh: npm ci\n", "expected a literal global Taskfile variable"},
+		{"global defaults", files[5], "silent: true", "silent: true\n\nset: [xtrace]", "unexpected top-level Taskfile setting"},
+		{"task before guarded definitions", files[5], "tasks:\n", "tasks:\n  earlier:\n    desc: \"Multiline YAML scalar\n      continues here\"\n    cmds:\n      - echo earlier\n", "expected leading npm release task release:npm:verify-checkout"},
+		{"duplicate publish task", files[5], "  release:npm:test:", "  release:npm:publish:\n    cmds:\n      - npm publish tarball.tgz\n\n  release:npm:test:", "duplicate task release:npm:publish"},
+		{"Task verifier command changed", files[7], "| sha256sum -c -", "| cat", "expected Task verifier structure"},
+		{"Task verifier shell changed", files[7], "shell: bash", "shell: sh", "expected Task verifier structure"},
+		{"Task verifier wrong checksum", files[7], regexp.MustCompile(`[0-9a-f]{64}`).FindString(readRepo(t, files[7])), strings.Repeat("0", 64), "checksum must match the Dependabot workflow"},
+		{"Task verifier wrong installed version", files[0], regexp.MustCompile(`version: [0-9]+\.[0-9]+\.[0-9]+`).FindString(readRepo(t, files[0])), "version: 0.0.0", "Task verifier version must match both npm release installs"},
 		{"missing file", files[5], "", "", "no such file"},
 	}
 	for _, tt := range tests {

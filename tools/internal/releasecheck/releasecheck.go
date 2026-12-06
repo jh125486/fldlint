@@ -195,13 +195,16 @@ func Verify(root string) []error {
 		}
 	}
 	workflow := read(".github/workflows/release-npm.yml")
+	taskfile := read("Taskfile.yml")
 	add("release-npm.yml structure", CheckNPMWorkflow(workflow, read(".github/workflows/ci.yml")))
+	add("npm release Task verifier", CheckNPMTaskVerifier(read(".github/actions/verify-task/action.yml"), read(".github/workflows/dependabot-auto-merge.yml"), workflow))
+	add("npm release tasks", CheckNPMTasks(taskfile))
 	add("release-please config", CheckConfig([]byte(read("release-please-config.json")), []byte(read(".release-please-manifest.json"))))
 	add("release-please versions", CheckVersions(Versions{
 		ReleasePleaseWorkflow: read(".github/workflows/release-please.yml"),
 		Config:                read("release-please-config.json"),
 		Docs:                  read("docs/releasing.md"),
-		Taskfile:              read("Taskfile.yml"),
+		Taskfile:              taskfile,
 	}, ActionVersion, ReleasePleaseVersion))
 	return errs
 }

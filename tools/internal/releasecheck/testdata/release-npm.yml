@@ -25,6 +25,7 @@ jobs:
       - uses: arduino/setup-task@<sha>
         with:
           version: <task-version>
+      - uses: ./.github/actions/verify-task
       - name: Verify release checkout
         env:
           RELEASE_TAG: ${{ inputs.tag }}
@@ -65,6 +66,7 @@ jobs:
       - uses: arduino/setup-task@<sha>
         with:
           version: <task-version>
+      - uses: ./.github/actions/verify-task
       - name: Verify release checkout
         env:
           RELEASE_TAG: ${{ inputs.tag }}

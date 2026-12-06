@@ -232,14 +232,15 @@ Accepted risks:
 - Compromised upstream tag. `verify-action-pins` cannot catch a compromised
   upstream tag: the bumped pin would match that tag.
 
-Bumping Task in `dependabot-auto-merge.yml`: change `version:` of the setup-task
-step and the sha256 in the "Verify the Task binary" step together (the comment
-there names the version; the test ties it to `version:` and to `ci.yml`).
+When bumping Task, update `version:` on the setup-task steps in `ci.yml`,
+`dependabot-auto-merge.yml`, and `release-npm.yml`. Update the version comment
+and binary hash in the Dependabot "Verify the Task binary" step and
+`.github/actions/verify-task/action.yml` together. The workflow tests compare
+the hashes and versions.
 Download `task_linux_amd64.tar.gz` and `task_checksums.txt` from the release,
 check the tarball's sha256 against `task_checksums.txt`, extract it, and put the
-sha256 of the extracted `task` binary (`sha256sum task`) in the step. The other
-workflows install Task for jobs without write permissions and do not need the
-check.
+sha256 of the extracted `task` binary (`sha256sum task`) in both checks. They
+verify the binary before it runs any task.
 
 Bumping Go (the `go` directive of `tools/go.mod`, which has no Dependabot entry,
 so it changes only by hand): change the version in `tools/go.mod` and, in the
