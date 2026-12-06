@@ -262,6 +262,58 @@ jobs:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
       - run: task check:java java:smoke
 
+  # The consumer side of ADR 009 D7 (issue #157): each leg builds the recipe jar
+  # on JDK 21, as the java job does, then runs `task java:smoke` (rewrite-maven-plugin
+  # dryRun on java/smoke, compared with expected.patch) on the leg's JDK through
+  # FLDLINT_SMOKE_JAVA_HOME. JDK 21 itself is the java job's smoke run. 26 is the
+  # newest JDK the pinned rewrite-maven-plugin 6.46.1 runs on: on Temurin 27 it fails
+  # with "Unable to construct Java25Parser" (OpenRewrite has no Java 27 parser yet), so
+  # bump this pinned number by hand together with the plugin. On JDK 8 the smoke
+  # project's java8-consumer profile uses OpenFeature SDK 1.14.2, the last Java 8
+  # release. Not a required check. Gated by the java flag; fails open like the java job.
+  java-jdk:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.java != 'false') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        jdk: [8, 11, 17, 25, 26]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The leg's JDK, for the dry run. The next setup-java makes JDK 21 the default
+      # (JAVA_HOME, PATH) for the build.
+      - id: smoke-jdk
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.jdk }}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+          cache-dependency-path: |
+            java/pom.xml
+            java/smoke/pom.xml
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/wrapper
+          key: mvn-wrapper-${{ runner.os }}-${{ hashFiles('java/.mvn/wrapper/maven-wrapper.properties') }}
+      - uses: arduino/setup-task@c0bc642852239c2689f73f4ea6459c29405f3c52 # v3.0.0
+        with:
+          version: 3.54.0
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: java:smoke on JDK ${{ matrix.jdk }}
+        env:
+          FLDLINT_SMOKE_JAVA_HOME: ${{ steps.smoke-jdk.outputs.path }}
+        run: task java:smoke
+
   # End-to-end scenarios for JS and Java (e2e/js, e2e/java; the Go ones run in
   # `task check` through go:test). Needs the registry (npx codemod, Maven
   # dependencies). Not a required check. Runs when the js or java flag is set.

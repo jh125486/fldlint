@@ -35,6 +35,23 @@
     </dependency>
   </dependencies>
 
+  <profiles>
+    <!-- A Java 8 consumer (the java-jdk CI leg for JDK 8, issue #157): OpenFeature Java SDK
+         1.15.0 and later are Java 11 bytecode, so 1.14.2, the last Java 8 release, is what such
+         a project uses. Without it javac 8 rejects the SDK classes and the recipes cannot prove
+         the OpenFeature client binding. The expected patch is the same. -->
+    <profile>
+      <id>java8-consumer</id>
+      <activation>
+        <jdk>1.8</jdk>
+      </activation>
+      <properties>
+        <maven.compiler.release>8</maven.compiler.release>
+        <openfeature.version>1.14.2</openfeature.version>
+      </properties>
+    </profile>
+  </profiles>
+
   <build>
     <plugins>
       <plugin>

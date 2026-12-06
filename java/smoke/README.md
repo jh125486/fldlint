@@ -31,3 +31,9 @@ it is (`../mvnw -B compile`).
 `index` lines, with the committed `expected.patch`, so any change to a rewrite or skip fails it.
 After an intended recipe change run `task java:smoke:update` and review the diff of
 `expected.patch`.
+
+`FLDLINT_SMOKE_JAVA_HOME=<jdk> task java:smoke` builds the recipes on the default JDK (21)
+and runs the dry run on `<jdk>`; the `java-jdk` CI matrix (issue #157) does this for JDK 8,
+11, 17, 25 and 26, and every leg compares with the same `expected.patch`. On JDK 8 the
+`java8-consumer` profile (activated by the JDK) compiles with `release` 8 against OpenFeature
+SDK 1.14.2, the last Java 8 release.
