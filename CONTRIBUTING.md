@@ -60,7 +60,7 @@ Locally, `task check` runs `check:shared`, `check:go`, `js:lint`, `js:test`, `ch
 | `task release:prepare`, `task release:pgo` | Materialize the Release Please candidate locally for a signed commit (needs `FLDLINT_RELEASE_METADATA`) and refresh profiles for a Go release. Retry the profile step for an already materialized candidate with `task release:pgo`; see [docs/releasing.md](docs/releasing.md) |
 | `task verifiers:build` | Builds the Dependabot auto-merge verifiers (`tools/cmd/verify-pr-commits`, `tools/cmd/verify-action-pins`) into `tmp/bin`, reproducibly and offline; the `build-verifier` job runs it from the PR's base commit (see "Dependabot auto-merge") |
 | `task dependabot:rebase-next` | Comments `@dependabot rebase` on the oldest open Dependabot PR that has auto-merge armed and is BEHIND `main` (needs `gh` and `GH_TOKEN`; `DRY_RUN=1` only prints which PR it would comment on); run by `dependabot-rebase.yml` |
-| `task workflows:test` | The change classifier tests, the release-config guards and the Dependabot auto-merge guards (the verifiers' tests and the strict structure test of `dependabot-auto-merge.yml`); also run by `task check:shared` |
+| `task workflows:test` | The change classifier tests, the npm release tool tests and lint, the release-config guards and the Dependabot auto-merge guards (the verifiers' tests and the strict structure test of `dependabot-auto-merge.yml`); also run by `task check:shared` |
 | `task workflows:lint` | actionlint v1.7.12 (`go run`) and zizmor 1.33.1 (`uvx`, needs [uv](https://docs.astral.sh/uv/)) on `.github/workflows`; run by the `workflows` CI job, not part of `task check` |
 | `task lint` | `js:lint`, `go:lint` and `java:lint` |
 | `task test` | `js:test`, `go:test` and `java:test` |
@@ -232,14 +232,15 @@ Accepted risks:
 - Compromised upstream tag. `verify-action-pins` cannot catch a compromised
   upstream tag: the bumped pin would match that tag.
 
-Bumping Task in `dependabot-auto-merge.yml`: change `version:` of the setup-task
-step and the sha256 in the "Verify the Task binary" step together (the comment
-there names the version; the test ties it to `version:` and to `ci.yml`).
+When bumping Task, update `version:` on the setup-task steps in `ci.yml`,
+`dependabot-auto-merge.yml`, and `release-npm.yml`. Update the version comment
+and binary hash in the Dependabot "Verify the Task binary" step and
+`.github/actions/verify-task/action.yml` together. The workflow tests compare
+the hashes and versions.
 Download `task_linux_amd64.tar.gz` and `task_checksums.txt` from the release,
 check the tarball's sha256 against `task_checksums.txt`, extract it, and put the
-sha256 of the extracted `task` binary (`sha256sum task`) in the step. The other
-workflows install Task for jobs without write permissions and do not need the
-check.
+sha256 of the extracted `task` binary (`sha256sum task`) in both checks. They
+verify the binary before it runs any task.
 
 Bumping Go (the `go` directive of `tools/go.mod`, which has no Dependabot entry,
 so it changes only by hand): change the version in `tools/go.mod` and, in the
