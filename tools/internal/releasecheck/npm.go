@@ -204,7 +204,7 @@ var npmTaskDefinitions string
 
 var (
 	taskHeader      = regexp.MustCompile(`^  ([a-zA-Z0-9:_-]+):$`)
-	literalTaskVar  = regexp.MustCompile(`^  [A-Z][A-Z0-9_]*: [a-zA-Z0-9@_./ -]+$`)
+	literalTaskVar  = regexp.MustCompile(`^  (GEN_FILES|GOLANGCI_LINT|ACTIONLINT|ZIZMOR|RELEASE_PLEASE): [a-zA-Z0-9@_./ -]+$`)
 	npmReleaseTasks = [...]string{
 		"release:npm:verify-checkout",
 		"release:npm:verify-manifests",
@@ -278,7 +278,7 @@ func readNPMTasks(taskfile string) (map[string]string, error) {
 			continue
 		}
 		// Task evaluates shell variables globally, including for tasks that
-		// do not reference them. Allow only the existing scalar form.
+		// do not reference them. Allow only existing names and literal values.
 		if section == "vars:" && !literalTaskVar.MatchString(line) {
 			return nil, fmt.Errorf("line %d: expected a literal global Taskfile variable", i+1)
 		}
