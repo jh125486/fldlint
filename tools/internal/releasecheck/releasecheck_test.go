@@ -3,6 +3,7 @@ package releasecheck_test
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -31,107 +32,42 @@ func readRepo(t *testing.T, rel string) string {
 	return string(b)
 }
 
-const heredoc = "      - run: |\n          node --input-type=module <<'NODE'\n          console.log(1);\n          NODE\n"
-
-// validWorkflow is a minimal release-npm.yml with four heredocs and a
-// provenance-enabled publish.
-func validWorkflow() string {
-	return "name: x\npermissions:\n  contents: read\n\njobs:\n" +
-		"  build:\n    steps:\n" + heredoc + heredoc + heredoc +
-		"  publish:\n    environment: release\n    permissions:\n      id-token: write\n    steps:\n" + heredoc +
-		"      - run: |\n          execFileSync(\"npm\", [\"publish\", \"--provenance\"]);\n"
-}
-
-func TestHeredocBlocks(t *testing.T) {
+func TestCheckNPMWorkflow(t *testing.T) {
 	t.Parallel()
+	workflow := readRepo(t, ".github/workflows/release-npm.yml")
+	ci := readRepo(t, ".github/workflows/ci.yml")
+	taskVersion := regexp.MustCompile(`version: [0-9]+\.[0-9]+\.[0-9]+`).FindString(workflow)
+	taskPin := regexp.MustCompile(`arduino/setup-task@[0-9a-f]{40}`).FindString(workflow)
+	if taskVersion == "" || taskPin == "" {
+		t.Fatal("workflow is missing the Task version or action pin")
+	}
 	tests := []struct {
-		name     string
-		workflow string
-		want     []string
+		name, old, new, wantErr string
 	}{
-		{"none", "name: x\n", nil},
-		{"one dedented", heredoc, []string{"console.log(1);"}},
-		{"unterminated is ignored", "  node --input-type=module <<'NODE'\n  a\n", nil},
-		{"terminator right after opener does not close", "  node --input-type=module <<'NODE'\n  NODE\n  x\n  NODE\n", []string{"NODE\nx"}},
-		{"blank lines keep", "node --input-type=module <<'NODE'\na\n\nb\nNODE\n", []string{"a\n\nb"}},
-		{"two blocks", heredoc + heredoc, []string{"console.log(1);", "console.log(1);"}},
-		{"other heredoc is not matched", "cat <<'EOF'\nx\nEOF\n", nil},
+		{"valid", "", "", ""},
+		{"inline node", "run: task release:npm:digest", "run: |\n          node <<'NODE'\n          NODE", "single release:npm task call"},
+		{"chained run", "run: task release:npm:digest", "run: task release:npm:digest && node -e 1", "single release:npm task call"},
+		{"flow run", "- name: Verify linked release tags and package manifests", "- {run: npm publish}", "unrecognised workflow line"},
+		{"release environment", "environment: release", "environment: other", "expected release-npm.yml structure"},
+		{"authorization in build", "      contents: read", "      contents: read\n      id-token: write", "expected release-npm.yml structure"},
+		{"auth token", "environment: release", "environment: release\n    env:\n      NODE_AUTH_TOKEN: secret", "expected release-npm.yml structure"},
+		{"extra job", "jobs:\n", "jobs:\n  example:\n    runs-on: ubuntu-latest\n", "expected release-npm.yml structure"},
+		{"checkout a mutable tag", "ref: ${{ github.sha }}", "ref: refs/tags/${{ inputs.tag }}", "expected release-npm.yml structure"},
+		{"tool before checkout verification", "run: task release:npm:verify-checkout", "run: task release:npm:verify-tarballs", "expected release-npm.yml structure"},
+		{"skip tarball verification", "run: task release:npm:verify-tarballs", "run: task release:npm:publish", "expected release-npm.yml structure"},
+		{"install packages in publish", "run: task release:npm:publish", "run: npm ci", "single release:npm task call"},
+		{"digest from downloaded metadata", "BUILD_DIGESTS: ${{ needs.build.outputs.digests }}", "BUILD_DIGESTS: ${{ steps.pack.outputs.digests }}", "expected release-npm.yml structure"},
+		{"wrong Task version", taskVersion, "version: 0.0.0", "Task versions must match"},
+		{"unmatched Task pin", taskPin, "arduino/setup-task@" + strings.Repeat("0", 40), "pin must match ci.yml"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got := releasecheck.HeredocBlocks(tt.workflow)
-			if strings.Join(got, "\x00") != strings.Join(tt.want, "\x00") || len(got) != len(tt.want) {
-				t.Fatalf("HeredocBlocks = %q, want %q", got, tt.want)
+			if !strings.Contains(workflow, tt.old) {
+				t.Fatalf("workflow no longer contains %q; update mutation", tt.old)
 			}
-		})
-	}
-}
-
-func TestCheckHeredocs(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name    string
-		mutate  func(string) string
-		wantErr string
-	}{
-		{"valid", func(s string) string { return s }, ""},
-		{"too few", func(s string) string { return strings.Replace(s, heredoc, "", 1) }, "expected at least 4 heredocs"},
-		{"unmatched opener variant", func(s string) string { return s + "x <<-EOF\n" }, "opener variant"},
-		{"unmatched input-type", func(s string) string { return s + "node --input-type=commonjs -e 1\n" }, "--input-type invocation"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			assertErr(t, releasecheck.CheckHeredocs(tt.mutate(validWorkflow())), tt.wantErr)
-		})
-	}
-}
-
-func TestCheckPublishInvariants(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name    string
-		mutate  func(string) string
-		wantErr string
-	}{
-		{"valid", func(s string) string { return s }, ""},
-		{"extra job", func(s string) string { return s + "  other:\n    steps: []\n" }, "jobs are"},
-		{"no environment", func(s string) string { return strings.Replace(s, "    environment: release\n", "", 1) }, "environment: release"},
-		{"no id-token", func(s string) string { return strings.Replace(s, "      id-token: write\n", "", 1) }, "id-token: write"},
-		{"build id-token", func(s string) string {
-			return strings.Replace(s, "  build:\n", "  build:\n    permissions:\n      id-token: write\n", 1)
-		}, "build job"},
-		{"workflow id-token", func(s string) string { return strings.Replace(s, "contents: read", "id-token: write", 1) }, "workflow level"},
-		{"registry-url", func(s string) string { return s + "registry-url: x\n" }, "registry-url"},
-		{"secrets", func(s string) string {
-			return strings.Replace(s, "    environment: release\n", "    environment: release\n    env: ${{ secrets.X }}\n", 1)
-		}, "secrets"},
-		{"no provenance", func(s string) string { return strings.Replace(s, ", \"--provenance\"", "", 1) }, "without --provenance"},
-		{"no publish", func(s string) string { return strings.Replace(s, "\"publish\", ", "\"view\", ", 1) }, "at least one npm publish"},
-		{"unrecognised publish", func(s string) string { return s + "run: npm publish\n" }, "not recognised"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			assertErr(t, releasecheck.CheckPublishInvariants(tt.mutate(validWorkflow())), tt.wantErr)
-		})
-	}
-}
-
-func TestCheckNoTokens(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name, workflow, wantErr string
-	}{
-		{"clean", validWorkflow(), ""},
-		{"auth token", "env: NODE_AUTH_TOKEN\n", "NODE_AUTH_TOKEN"},
-		{"npm token", "${{ secrets.NPM_TOKEN }}\n", "NPM_TOKEN"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			assertErr(t, releasecheck.CheckNoTokens(tt.workflow), tt.wantErr)
+			mutated := strings.Replace(workflow, tt.old, tt.new, 1)
+			assertErr(t, releasecheck.CheckNPMWorkflow(mutated, ci), tt.wantErr)
 		})
 	}
 }
@@ -215,7 +151,7 @@ func TestVerify(t *testing.T) {
 	t.Parallel()
 	files := []string{
 		".github/workflows/release-npm.yml", ".github/workflows/release-please.yml",
-		"release-please-config.json", ".release-please-manifest.json", "docs/releasing.md", "Taskfile.yml",
+		"release-please-config.json", ".release-please-manifest.json", "docs/releasing.md", "Taskfile.yml", ".github/workflows/ci.yml",
 	}
 	tests := []struct {
 		name    string
@@ -225,8 +161,7 @@ func TestVerify(t *testing.T) {
 		wantErr string
 	}{
 		{"repository passes", "", "", "", ""},
-		{"publish without provenance", files[0], `"--provenance"`, `"--noop"`, "provenance"},
-		{"token secret", files[0], "id-token: write", "id-token: write\n    env: NPM_TOKEN", "NPM_TOKEN"},
+		{"unreviewed release step", files[0], "release:npm:publish", "release:npm:digest", "release-npm.yml structure"},
 		{"action pin drift", files[1], "# v5.0.0", "# v5.0.1", "release-please versions"},
 		{"schema drift", files[2], "/release-please/v17.6.0/", "/release-please/v17.5.0/", "release-please versions"},
 		{"manifest path not configured", files[3], `"go"`, `"nope"`, "in manifest but not in config"},

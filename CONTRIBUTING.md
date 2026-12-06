@@ -60,7 +60,7 @@ Locally, `task check` runs `check:shared`, `check:go`, `js:lint`, `js:test`, `ch
 | `task release:prepare`, `task release:pgo` | Materialize the Release Please candidate locally for a signed commit (needs `FLDLINT_RELEASE_METADATA`) and refresh profiles for a Go release. Retry the profile step for an already materialized candidate with `task release:pgo`; see [docs/releasing.md](docs/releasing.md) |
 | `task verifiers:build` | Builds the Dependabot auto-merge verifiers (`tools/cmd/verify-pr-commits`, `tools/cmd/verify-action-pins`) into `tmp/bin`, reproducibly and offline; the `build-verifier` job runs it from the PR's base commit (see "Dependabot auto-merge") |
 | `task dependabot:rebase-next` | Comments `@dependabot rebase` on the oldest open Dependabot PR that has auto-merge armed and is BEHIND `main` (needs `gh` and `GH_TOKEN`; `DRY_RUN=1` only prints which PR it would comment on); run by `dependabot-rebase.yml` |
-| `task workflows:test` | The change classifier tests, the release-config guards and the Dependabot auto-merge guards (the verifiers' tests and the strict structure test of `dependabot-auto-merge.yml`); also run by `task check:shared` |
+| `task workflows:test` | The change classifier tests, the npm release tool tests and lint, the release-config guards and the Dependabot auto-merge guards (the verifiers' tests and the strict structure test of `dependabot-auto-merge.yml`); also run by `task check:shared` |
 | `task workflows:lint` | actionlint v1.7.12 (`go run`) and zizmor 1.33.1 (`uvx`, needs [uv](https://docs.astral.sh/uv/)) on `.github/workflows`; run by the `workflows` CI job, not part of `task check` |
 | `task lint` | `js:lint`, `go:lint` and `java:lint` |
 | `task test` | `js:test`, `go:test` and `java:test` |

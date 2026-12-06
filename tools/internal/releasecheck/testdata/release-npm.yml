@@ -1,0 +1,89 @@
+name: Publish npm packages
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release Please tag for eslint-plugin-fldlint
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      digests: ${{ steps.pack.outputs.digests }}
+    steps:
+      - uses: actions/checkout@<sha>
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: arduino/setup-task@<sha>
+        with:
+          version: <task-version>
+      - name: Verify release checkout
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          REPOSITORY_IS_PRIVATE: ${{ toJSON(github.event.repository.private) }}
+        run: task release:npm:verify-checkout
+      - uses: actions/setup-node@<sha>
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - name: Verify linked release tags and package manifests
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: task release:npm:verify-manifests
+      - name: Build and pack npm packages
+        id: pack
+        run: task release:npm:digest
+      - name: Upload verified npm tarballs
+        uses: actions/upload-artifact@<sha>
+        with:
+          name: fldlint-npm-${{ inputs.tag }}
+          path: ${{ runner.temp }}/fldlint-npm/
+          if-no-files-found: error
+          retention-days: 1
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@<sha>
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: arduino/setup-task@<sha>
+        with:
+          version: <task-version>
+      - name: Verify release checkout
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          REPOSITORY_IS_PRIVATE: ${{ toJSON(github.event.repository.private) }}
+        run: task release:npm:verify-checkout
+      - uses: actions/setup-node@<sha>
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - name: Download verified npm tarballs
+        uses: actions/download-artifact@<sha>
+        with:
+          name: fldlint-npm-${{ inputs.tag }}
+          path: ${{ runner.temp }}/fldlint-npm
+      - name: Verify release tarballs
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_SHA: ${{ github.sha }}
+          BUILD_DIGESTS: ${{ needs.build.outputs.digests }}
+        run: task release:npm:verify-tarballs
+      - name: Publish missing versions in dependency order
+        run: task release:npm:publish
