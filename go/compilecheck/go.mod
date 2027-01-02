@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	github.com/launchdarkly/go-sdk-common/v3 v3.6.0
 	github.com/launchdarkly/go-server-sdk/v7 v7.23.4
-	github.com/open-feature/go-sdk v1.20.1
+	github.com/open-feature/go-sdk v1.21.0
 )
 
 require (
